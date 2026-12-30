@@ -1,12 +1,23 @@
 # FlashMVS
 
-Done by GPT-Astra
+Done by GPT-Astra, no paper, just a wish.
 
 ## Inference
 
 ```bash
 ./flashmvs images
 ```
+
+`images` is the path to a folder of overlapping photos of one scene. Photos can be spread across multiple subfolders.
+
+**Relightable 3D asset export** *(under exploration)* · [Garden video (1080p MP4)](https://github.com/weiyixue999/FlashMVS/raw/refs/heads/main/docs/garden-relighting.mp4)
+
+<a href="https://github.com/weiyixue999/FlashMVS/raw/refs/heads/main/docs/garden-relighting.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/garden-relighting.avif">
+    <img src="docs/garden-relighting.jpg" width="100%" alt="Garden relighting demo. As the sun moves, the vase casts a moving shadow across the table.">
+  </picture>
+</a>
 
 ## Result
 
