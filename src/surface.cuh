@@ -30,6 +30,7 @@ struct Lattice {
         return ((z&7)<<6)|((y&7)<<3)|(x&7);
     }
     D int idx(int x,int y,int z)const{
+        if(unsigned(x)>=unsigned(8*dim)||unsigned(y)>=unsigned(8*dim)||unsigned(z)>=unsigned(8*dim))return -1;
         int k=index[key(x,y,z)];
         return k<0?-1:k*T+offset(x,y,z);
     }
@@ -39,7 +40,7 @@ struct Lattice {
     }
 };
 
-__global__ void mark(Scene s,Lattice g,int minconf) {
+__global__ void mark(Scene s,Lattice g,int minconf,int halo) {
     int p=blockIdx.x*blockDim.x+threadIdx.x,i=blockIdx.y;
     if(p>=s.w*s.h)return;
     int j=i*s.w*s.h+p; int k=s.support[j];
@@ -48,6 +49,17 @@ __global__ void mark(Scene s,Lattice g,int minconf) {
     if(a.x<9||a.y<9||a.z<9||a.x>=8*g.dim-9||a.y>=8*g.dim-9||a.z>=8*g.dim-9)return;
     int key=g.key(int(a.x),int(a.y),int(a.z));
     atomicOr(&g.mask[key*g.words+(i>>5)],1u<<(i&31));
+    // The TSDF stencil straddles block boundaries. Advertise the same view to
+    // adjacent blocks when the supporting depth falls close to a block wall.
+    if(halo){
+        int x=int(a.x),y=int(a.y),z=int(a.z);
+        int dx=(x&7)<halo?-1:((x&7)>=8-halo?1:0);
+        int dy=(y&7)<halo?-1:((y&7)>=8-halo?1:0);
+        int dz=(z&7)<halo?-1:((z&7)>=8-halo?1:0);
+        if(dx)atomicOr(&g.mask[(key+dx)*g.words+(i>>5)],1u<<(i&31));
+        if(dy)atomicOr(&g.mask[(key+dy*g.dim)*g.words+(i>>5)],1u<<(i&31));
+        if(dz)atomicOr(&g.mask[(key+dz*g.dim*g.dim)*g.words+(i>>5)],1u<<(i&31));
+    }
 }
 __global__ void select(Lattice g,int* total) {
     int key=blockIdx.x*blockDim.x+threadIdx.x;
@@ -107,8 +119,36 @@ __global__ void integrate(Scene s,Lattice g,Sample* vol,int nviews,float trunc,f
         float r=w/(d*(.3f+fabsf(z)));
         if(r>rank){rank=r;best=i;}
     }
-    float d=(wgt>=minweight && wgt>=.10f*free)?(sum+fminf(.20f*wgt,.035f*free))/(wgt+1.e-7f):2.f;
+    float d=(wgt>=minweight && wgt>=.10f*free)?(sum+fminf(.20f*wgt,.035f*free))/(wgt+1.e-7f):
+            (free>2.f+10.f*wgt?3.f:2.f);
     vol[b*T+tid]={d,best};
+}
+// Interpolate a missing TSDF sample only between opposite valid neighbors.
+// Never extend into voxels with strong free-space evidence. The reconstruction
+// of the per-image depth maps is untouched by this surface-only option.
+__global__ void bridge(Lattice g,const Sample* in,Sample* out,int pass){
+    int b=blockIdx.x,tid=threadIdx.x,id=b*T+tid;
+    Sample s=in[id];
+    out[id]=s;
+    if(s.tsdf!=2.f)return;
+    int3 a=g.xyz(b,tid);
+    if(a.x==0||a.y==0||a.z==0||a.x>=g.dim*8-1||a.y>=g.dim*8-1||a.z>=g.dim*8-1)return;
+    float sum=0,total=0,peak=1.f;
+    int count=0,ref=-1;
+    for(int i=0;i<13;i++){
+        int x=i%3-1,y=i/3%3-1,z=i/9-1;
+        int p=g.idx(a.x+x,a.y+y,a.z+z),q=g.idx(a.x-x,a.y-y,a.z-z);
+        if(p<0||q<0)continue;
+        Sample u=in[p],v=in[q];
+        if(u.tsdf>1.5f||v.tsdf>1.5f||fabsf(u.tsdf-v.tsdf)>1.15f)continue;
+        float w=1.f/(x*x+y*y+z*z);
+        sum+=.5f*w*(u.tsdf+v.tsdf);
+        total+=w;
+        if(fabsf(u.tsdf)<peak){ref=u.view;peak=fabsf(u.tsdf);}
+        if(fabsf(v.tsdf)<peak){ref=v.view;peak=fabsf(v.tsdf);}
+        count++;
+    }
+    if(ref>=0&&count>=(pass==0?2:1))out[id]={sum/total,ref};
 }
 struct Vertex {
     V3 x;
@@ -276,12 +316,12 @@ __global__ void paint(Scene s,int nv,const V3* pos,const int* cam,V3* normals,uc
 } // surface
 extern "C" int mesh_tiles(int n,int w,int h,const Cam* c,const float* z,const U8* support,
         float x,float y,float z0,float radius,float step,int dim,int* index,unsigned* mask,int* active,
-        int* count,int minconf,char* err){
+        int* count,int minconf,int halo,char* err){
     try {
         using namespace surface;
         Lattice g{{x,y,z0},radius,step,dim,(n+31)/32,index,mask,active};
         Scene s{{},c,z,nullptr,support,n,w,h};
-        mark<<<dim3((w*h+255)/256,n),256>>>(s,g,minconf);
+        mark<<<dim3((w*h+255)/256,n),256>>>(s,g,minconf,halo);
         select<<<(dim*dim*dim+255)/256,256>>>(g,count);
         FINISH;
     } FAILED
@@ -289,12 +329,16 @@ extern "C" int mesh_tiles(int n,int w,int h,const Cam* c,const float* z,const U8
 extern "C" int mesh_tsdf(int n,int w,int h,const Cam* c,const float* z,const float* norm,const U8* support,
         float x,float y,float z0,float radius,float step,int dim,int* index,unsigned* mask,int* active,
         int nb,surface::Sample* vol,int* labels,surface::Vertex* v,int* count,int cap,int views,
-        float trunc,float need,char* err){
+        float trunc,float need,int steps,surface::Sample* temp,char* err){
     try {
         using namespace surface;
         Lattice g{{x,y,z0},radius,step,dim,(n+31)/32,index,mask,active};
         Scene s{{},c,z,norm,support,n,w,h};
         integrate<<<nb,T>>>(s,g,vol,views,trunc,need);
+        for(int i=0;i<steps;i++){
+            bridge<<<nb,T>>>(g,vol,temp,i);
+            std::swap(vol,temp);
+        }
         extract<<<nb,T>>>(g,vol,labels,v,count,cap);
         FINISH;
     } FAILED

@@ -13,8 +13,18 @@ build splat &
 c=$!
 build pack &
 d=$!
+build reduce &
+g=$!
+build sky &
+f=$!
+build bake &
+e=$!
 wait "$a"
 wait "$b"
 wait "$c"
 wait "$d"
+wait "$e"
+wait "$f"
+wait "$g"
 g++ -O3 -std=c++17 -shared -fPIC src/inspect.cpp -o libinspect.so
+g++ -O3 -std=c++17 -shared -fPIC src/unwrap.cpp -o libunwrap.so

@@ -24,7 +24,7 @@ struct Target {
     Photos photos;
     const Cam* cam;
     float shiftx,shifty;
-    float blur; int phase;
+    float blur; int phase; const float* depth; float slack; float dssim;
     D Camera camera()const{return gs::view(*cam,w,h);}
 };
 struct Work {
@@ -54,6 +54,12 @@ __global__ void project(Target t,const Gaussian* g,const SH* sh,int m,Work w,flo
     float x=cam.fx*p.x/p.z+cam.cx-.5f-t.shiftx;
     float y=cam.fy*p.y/p.z+cam.cy-.5f-t.shifty;
     if(x<-128||y<-128||x>=t.w+128||y>=t.h+128)return;
+    if(t.depth && x>0 && y>0 && x<t.w && y<t.h && g[i].rgb.w<.5f){
+        const Cam& c=*t.cam;
+        int j=int(y*c.h/t.h)*int(c.w)+int(x*c.w/t.w);
+        float z=t.depth[size_t(t.view)*int(c.w)*int(c.h)+j];
+        if(z>0.f && p.z>z*(1.f+t.slack)+2.5f*g[i].pos.w)return;
+    }
     V3 n=v3(g[i].surf);
     V3 u=basis(n),v=cross(n,u);
     V3 scale=v3(g[i].axes);
@@ -123,47 +129,65 @@ D Contribution splat(const Projected& u,float px,float py,float lowpass){
     float a=v<12.5f?fminf(.995f,q.w*__expf(-.5f*fmaxf(0.f,v))):0;
     return {a,sx,sy,kx,ky};
 }
-// One warp per 8x8 tile. Coalesced preload of one chunk of splats per warp,
+D float group_sum(unsigned mask,float x){
+    #pragma unroll
+    for(int d=8;d>0;d>>=1)x+=__shfl_xor_sync(mask,x,d,16);
+    return x;
+}
+// Mean-negative SSIM gradient on the sixteen target samples of a sub-tile.
+// Both statistics and loss are computed from the current step, no extra pass.
+D float texture_loss(unsigned mask,float y,float x,float mass,float sample){
+    float mx=group_sum(mask,x*sample)*mass;
+    float my=group_sum(mask,y*sample)*mass;
+    float a=x-mx,b=y-my;
+    float den=group_sum(mask,(a*a+b*b)*sample)*mass+.0009f;
+    float cs=(2.f*group_sum(mask,a*b*sample)*mass+.0009f)/den;
+    float d=mx*mx+my*my+.0001f;
+    float lum=(2.f*mx*my+.0001f)/d;
+    return clip(.016f*(lum*(b-cs*a)/den+cs*(my-lum*mx)/d),-.22f,.22f);
+}
+
+// Half a warp per 8x8 tile. Coalesced preload of one chunk of splats per warp,
 // followed by broadcasts from shared memory. The training mask can rotate
 // through a sparse set of target pixels without downsampling the footprint.
 template<bool Disk,bool Fit>
 __global__ void shade(Target t,Work w,float4* frame){
-    constexpr int ROW=32;
-    __shared__ Projected pool[4*ROW];
-    __shared__ int tags[4*ROW];
-    int warp=threadIdx.x/32,lane=threadIdx.x%32;
-    int tile=blockIdx.x*4+warp;
+    constexpr int ROW=16;
+    __shared__ Projected pool[8*ROW];
+    __shared__ int tags[8*ROW];
+    unsigned mask=(threadIdx.x&16)?0xffff0000u:0x0000ffffu;
+    int warp=threadIdx.x/ROW,lane=threadIdx.x%ROW;
+    int tile=blockIdx.x*8+warp;
     if(tile>=t.cols*t.rows)return;
     Projected* data=pool+warp*ROW;
     int* ids=tags+warp*ROW;
     int2 range=w.ranges[tile];
     int phase=Fit?t.phase:0;
-    int runs=phase?1:2;
+    int runs=phase>=3?1:(phase==0?4:2);
     int xx=(tile%t.cols)*TW;
     int yy=(tile/t.cols)*TH;
     for(int run=0;run<runs;run++){
-        int x=xx+lane%8,y=yy+(lane/8)+run*4;
-        if(phase>=1&&phase<=2)y=yy+(lane/8)*2+((phase-1+(lane%8))&1);
+        int x=xx+lane%8,y=yy+lane/8+run*2;
+        if(phase>=1&&phase<=2)y=yy+(lane/8)*2+((phase-1+(lane%8))&1)+run*4;
         if(phase>=3){
-            int r=lane%16;
-            x=xx+2*(r%4)+((phase-3)&1);
-            y=yy+2*(r/4)+((phase-3)>>1);
+            x=xx+2*(lane%4)+((phase-3)&1);
+            y=yy+2*(lane/4)+((phase-3)>>1);
         }
-        bool active=x<t.w&&y<t.h&&(phase<3||lane<16);
+        bool active=x<t.w&&y<t.h;
         float trans=active?1.f:0.f;
         V3 color=v3(0.f);
         int last=range.x;
         for(int base=range.x;base<range.y;base+=ROW){
-            if(__all_sync(0xffffffff,trans<.004f))break;
-            __syncwarp();
+            if(__all_sync(mask,trans<=.004f))break;
+            __syncwarp(mask);
             if(base+lane<range.y)data[lane]=w.proj[w.sids[base+lane]];
-            __syncwarp();
+            __syncwarp(mask);
             int nr=min(ROW,range.y-base);
             #pragma unroll 4
             for(int k=0;k<nr;k++){
                 auto p=data[k];
                 float a=splat<Disk>(p,x,y,t.blur).a;
-                if(a>=1.f/255&&trans>.004f){
+                if(a>=(Fit?.0078125f:1.f/255)&&trans>.004f){
                     color+=v3(p.col)*(trans*a);
                     trans*=1.f-a;
                     last=base+k+1;
@@ -175,23 +199,30 @@ __global__ void shade(Target t,Work w,float4* frame){
             V3 target=t.photos.read(t.view,(x+.5f+t.shiftx)*t.photos.w/t.w,(y+.5f+t.shifty)*t.photos.h/t.h);
             V3 e=target-color;
             e=vec(e.x*rsqrtf(1.f+16.f*e.x*e.x),e.y*rsqrtf(1.f+16.f*e.y*e.y),e.z*rsqrtf(1.f+16.f*e.z*e.z));
+            if(t.dssim>0){
+                float mass=1.f/fmaxf(1,group_sum(mask,float(active)));
+                V3 q=vec(texture_loss(mask,target.x,color.x,mass,active),
+                         texture_loss(mask,target.y,color.y,mass,active),
+                         texture_loss(mask,target.z,color.z,mass,active));
+                e=e*(1.f-t.dssim)+q*t.dssim;
+            }
             V3 remain=color;
             float T=1.f;
-            int end=__reduce_max_sync(0xffffffff,last);
+            int end=__reduce_max_sync(mask,last);
             for(int base=range.x;base<end;base+=ROW){
-                __syncwarp();
+                __syncwarp(mask);
                 if(base+lane<end){
                     int j=w.sids[base+lane];
                     data[lane]=w.proj[j]; ids[lane]=j;
                 }
-                __syncwarp();
+                __syncwarp(mask);
                 int nr=min(ROW,end-base);
                 #pragma unroll 2
                 for(int k=0;k<nr;k++){
                     Projected p=data[k];
                     auto r=splat<Disk>(p,x,y,t.blur);
                     float a=r.a;
-                    if(a<1.f/255||base+k>=last)continue;
+                    if(a<.0078125f||base+k>=last)continue;
                     V3 c=v3(p.col);
                     float weight=T*a;
                     float g=dot(e,c*T-remain)*(a/(1.f-a));
@@ -269,7 +300,7 @@ struct Workspace {
     }
 };
 int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* schedule,int iters,
-           const float* lr,int capacity,void* storage,size_t bytes,float4* out,unsigned *stats){
+           const float* lr,int capacity,void* storage,size_t bytes,float4* out,unsigned *stats,const float* depth,float tol){
     Workspace pool{(U8*)storage,bytes};
     auto ka=pool.get<unsigned>(capacity),kb=pool.get<unsigned>(capacity),ia=pool.get<unsigned>(capacity),ib=pool.get<unsigned>(capacity);
     auto num=pool.get<unsigned>(1);
@@ -289,12 +320,12 @@ int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* sched
     #define LAP(j)
 #endif
     for(int it=0;it<iters;++it){
-        auto row=schedule+it*8;
+        auto row=schedule+it*9;
         int j=row[0],width=row[1],height=row[2];
         bool disk=row[3];
         int nx=(width+TW-1)/TW,ny=(height+TH-1)/TH;
         if(nx*ny>65536)throw std::runtime_error("Image exceeds 65536 tiles");
-        Target t{width,height,nx,ny,j,im,cams+j,row[4]/1000.f,row[5]/1000.f,row[6]/10000.f,row[7]};
+        Target t{width,height,nx,ny,j,im,cams+j,row[4]/1000.f,row[5]/1000.f,row[6]/10000.f,row[7],depth,tol,row[8]/1000.f};
         LAP(0);
         CK(cudaMemsetAsync(num,0,4));
         CK(cudaMemsetAsync(ranges,0,nx*ny*sizeof(int2)));
@@ -317,18 +348,18 @@ int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* sched
             auto l=lr+it*5;
             Rates r{l[0],l[1],l[2],l[3],l[4]};
             if(disk){
-                shade<true,true><<<(nx*ny+3)/4,128>>>(t,w,nullptr);
+                shade<true,true><<<(nx*ny+7)/8,128>>>(t,w,nullptr);
                 LAP(3);
                 step<true><<<(n+255)/256,256>>>(t,pts,sh,n,w,r);
             }else{
-                shade<false,true><<<(nx*ny+3)/4,128>>>(t,w,nullptr);
+                shade<false,true><<<(nx*ny+7)/8,128>>>(t,w,nullptr);
                 LAP(3);
                 step<false><<<(n+255)/256,256>>>(t,pts,sh,n,w,r);
             }
         }else{
             auto frame=out+size_t(it)*width*height;
-            if(disk)shade<true,false><<<(nx*ny+3)/4,128>>>(t,w,frame);
-            else shade<false,false><<<(nx*ny+3)/4,128>>>(t,w,frame);
+            if(disk)shade<true,false><<<(nx*ny+7)/8,128>>>(t,w,frame);
+            else shade<false,false><<<(nx*ny+7)/8,128>>>(t,w,frame);
         }
         LAP(4);
     }
@@ -354,9 +385,9 @@ int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* sched
 }
 }
 extern "C" int splat_fit(gs::Gaussian* pts,gs::SH* sh,int n,const U8* rgb,int W,int H,const Cam* cams,
-    const int* steps,int nsteps,const float* lr,int bins,void* scratch,size_t bytes,float4* out,unsigned* stat,char* err) {
+    const int* steps,int nsteps,const float* lr,int bins,void* scratch,size_t bytes,float4* out,unsigned* stat,const float* depth,float tol,char* err) {
     try{
-        gs::invoke(pts,sh,n,{rgb,W,H},cams,steps,nsteps,lr,bins,scratch,bytes,out,stat);
+        gs::invoke(pts,sh,n,{rgb,W,H},cams,steps,nsteps,lr,bins,scratch,bytes,out,stat,depth,tol);
         FINISH;
     } FAILED
 }

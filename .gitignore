@@ -9,3 +9,8 @@ __pycache__/
 results/
 test_scene/
 data/
+
+*.glb
+*.blend*
+*.npy
+node_modules/

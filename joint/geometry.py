@@ -7,7 +7,9 @@ import numpy as np
 import torch
 from types import SimpleNamespace as NS
 from concurrent.futures import ThreadPoolExecutor
-from flashsfm import frontend, pipeline, io
+from flashsfm import frontend, pipeline, io, backend
+from .photos import Photos
+from functools import partial
 
 ROOT = Path(__file__).resolve().parent.parent
 DEVICE = 'cuda'
@@ -63,23 +65,29 @@ def register(args,clock,names=None):
     # Upstream calls module-level helpers. Scope changes to a single invocation.
     if args.threads not in _decoders:
         _decoders[args.threads]=ThreadPoolExecutor(args.threads)
-    old=io._pool,io.FAST,frontend.vote
+    old=(frontend.vote,backend.rotation_averaging,backend.lud_positions,backend.scaled_positions,
+         pipeline.estimate_focal)
     try:
-        io._pool=_decoders[args.threads]
-        io.FAST=args.fast_decode
         opts={}
-        if args.sfm=='quick':
+        if args.sfm in ('quick','swift'):
             frontend.vote=lambda d,c:_vote(d,c,k=256,tile=16)
             opts.update(K=4096,KM=1536,KW=3072,nbr=16,always=9,minv=4)
+        if args.sfm=='swift':
+            backend.rotation_averaging=partial(old[1],l1=4,gm=10)
+            backend.lud_positions=partial(old[2],iters=8)
+            backend.scaled_positions=partial(old[3],iters=6)
+            pipeline.estimate_focal=partial(old[4],n=(64,96))
+            opts.update(it0=6,itf=6,loose=0)
         elif args.sfm=='fine':
             opts.update(KM=4096,KW=8192)
-        images=io.RGBImages(str(args.images),names=names)
-        if len(images.names)<4 or np.any(images.size!=[images.W,images.H]):
+        images=Photos(args.images,names,_decoders[args.threads],args.fast_decode,native)
+        if len(images.names)<4:
             raise ValueError("Need at least four undistorted, equal-size images")
         r=pipeline.run(images,**opts)
         clock.lap("photos_to_poses")
     finally:
-        io._pool,io.FAST,frontend.vote=old
+        (frontend.vote,backend.rotation_averaging,backend.lud_positions,backend.scaled_positions,
+         pipeline.estimate_focal)=old
     if not r.reg.all():
         raise RuntimeError(f"Only {int(r.reg.sum())}/{len(r.reg)} registered. Try --sfm fine.")
     return r,images.rgb

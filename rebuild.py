@@ -3,16 +3,33 @@
 import json
 import time
 from joint.geometry import Clock,torch,np,reconstruct
-from joint.config import options
+from joint.config import options,parse
 from joint.mesh import mesh
 from joint.gaussian import seed,train
 from joint.export import Delivery,gaussian_bytes
 
-def config():
+def config(argv=None):
+    from joint.assets import arguments
     p=options()
     p.add_argument('--sh-degree',type=int,choices=[1,3],default=1)
     p.add_argument('--no-export',action='store_true',help='GPU-only benchmark, saves only run.json')
-    a=p.parse_args()
+    arguments(p)
+    a=parse(p,argv)
+    if a.assets and (a.no_export or a.mesh_format!='both'):
+        p.error('--assets requires --mesh-format both and file export')
+    if a.asset_dir and not a.assets:
+        p.error('--asset-dir requires --assets')
+    if a.assets=='garden' and a.table_height!=.75:
+        p.error('The calibrated Garden split uses --table-height .75')
+    if a.repairs and a.assets!='garden':
+        p.error('--repairs only applies to --assets garden')
+    if a.table_height is not None and not a.table_height>0:
+        p.error('--table-height must be positive')
+    if a.save_state and (a.no_export or a.mesh_format!='both'):
+        p.error('--save-state requires --mesh-format both and file export')
+    for path in (a.out,a.save_state,a.asset_dir):
+        if path is not None and path.exists():
+            p.error(f'Use a fresh directory: {path}')
     if not (a.runs>=1 and 2<=a.sources<=12 and a.sources<=a.checks<=20 and 1<=a.min_support<=a.checks and
             a.width>=48 and a.fit_width>=48 and 0<=a.extra<=4 and a.recover in (0,1,2) and a.steps>=0 and
             a.threads>=1 and 0<a.ncc<=1 and a.relative>0 and a.reproj>0 and a.component>=2 and
@@ -31,7 +48,7 @@ def build(a,names=None,deliver=True):
     surface=mesh(a,s,clock)
     files=Delivery(a.out) if deliver else None
     if files:
-        files.geometry(s,surface)
+        files.geometry(s,surface,a)
         clock.lap('mesh_export_start')
     model=seed(a,s,clock)
     train(a,s,model,clock)
@@ -65,7 +82,7 @@ def main():
             valid=(s.depth>0).float().mean((1,2))
             stats=dict(valid=float(valid.mean()),min_valid=float(valid.min()),min_depth=float(s.depth[s.depth>0].min()),
                        max_depth=float(s.depth.max()),mesh_pitch=surface.pitch,center=s.center,gaussian_pitch=model.pitch)
-        del model,s,surface
+        if i<a.runs-1:del model,s,surface
     report=dict(options=vars(a),device=torch.cuda.get_device_name(),torch=str(torch.__version__),
                 peak_torch_gib=torch.cuda.max_memory_allocated()/2**30,runs=reports,last=stats)
     if not a.no_export:
@@ -75,7 +92,21 @@ def main():
         report['warm']={k:dict(zip(['min','median','p95','max'],np.percentile([row[k] for row in warm],[0,50,95,100]).tolist()),
                                under_1=sum(row[k]<1 for row in warm)) for k in ['ready','total']}
         print(report['warm'])
-    (a.out/'run.json').write_text(json.dumps(report,indent=2,default=str)+'\n')
+    def save_report():
+        (a.out/'run.json').write_text(json.dumps(report,indent=2,default=str,allow_nan=False)+'\n')
+    save_report()
+    if a.save_state:
+        from joint.baking import save_state
+        start=time.perf_counter()
+        save_state(a.save_state,s)
+        report['save_state_seconds']=time.perf_counter()-start
+        save_report()
+    if a.assets:
+        from joint.assets import deliver
+        extra=deliver(s,surface.xyz,surface.tri,surface.color,s.frame,a.asset_dir or a.out/'assets',
+                      a.assets=='garden',a.levels,a.repairs)
+        report['additional_assets_seconds']=extra['elapsed']
+        save_report()
 
 if __name__=='__main__':
     main()

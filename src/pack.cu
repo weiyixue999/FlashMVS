@@ -72,3 +72,17 @@ extern "C" int pack_gaussians(const gs::Gaussian* g,const gs::SH* sh,int count,f
         FINISH;
     } FAILED
 }
+__global__ void split_rgb(const uchar3* in,U8* luma,U8* rgb,int wh){
+    int p=blockIdx.x*blockDim.x+threadIdx.x,i=blockIdx.y;
+    if(p>=wh)return;
+    uchar3 a=in[i*wh+p];
+    luma[i*wh+p]=U8(.299f*a.x+.587f*a.y+.114f*a.z+.5f);
+    rgb+=3ull*i*wh+p;
+    rgb[0]=a.x;rgb[wh]=a.y;rgb[2*wh]=a.z;
+}
+extern "C" int unpack_rgb(const uchar3* in,U8* luma,U8* rgb,int n,int wh,char* err){
+    try{
+        split_rgb<<<dim3((wh+255)/256,n),256>>>(in,luma,rgb,wh);
+        CK(cudaGetLastError());return 0;
+    } FAILED
+}

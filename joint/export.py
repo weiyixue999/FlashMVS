@@ -55,8 +55,15 @@ class Delivery:
             done.synchronize()
             sync_write(self.out/name,head,host.numpy())
         self.jobs.append(self.pool.submit(flush))
-    def geometry(self,s,m):
-        self.submit('mesh.ply',mesh_bytes(m))
+    def geometry(self,s,m,args):
+        if args.mesh_format in ('ply','both'):
+            self.submit('mesh.ply',mesh_bytes(m))
+        if args.mesh_format in ('glb','both'):
+            from .frame import level
+            s.frame=level(s,m,args.table_height) if args.table_height else dict(
+                rotation=np.eye(3).tolist(),origin=[0,0,0],meters_per_unit=1.,unit='arbitrary')
+            self.jobs.append(write_glb(self.out/'mesh.glb',s.frame,m,self.pool))
+            self.jobs.append(self.pool.submit(sync_write,self.out/'transform.json',json.dumps(s.frame).encode()))
         cams=json.dumps(metadata(s),separators=(',',':')).encode()
         self.jobs.append(self.pool.submit(sync_write,self.out/'cameras.json',cams))
     def finish(self):
@@ -67,3 +74,32 @@ class Delivery:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+def write_glb(path,front,surface,job_pool):
+    from .frame import basis
+    from .gltf import GLB
+    A,origin,unit=basis(front)
+    R=surface.xyz.new_tensor(A)
+    x=((surface.xyz-surface.xyz.new_tensor(origin))@R.T)*float(unit)
+    normal=surface.normal@R.T
+    c=surface.color.float()*(1/255)
+    linear=torch.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
+    rgba=torch.empty((len(x),4),device=x.device,dtype=torch.int16)
+    rgba[:,:3]=(linear*65535+.5).int().short()
+    rgba[:,3]=-1
+    limits=torch.stack([x.amin(0),x.amax(0)]).cpu().numpy()
+    data=[x,normal,surface.tri,rgba]
+    cpu=[torch.empty_like(a,device='cpu',pin_memory=True) for a in data]
+    for a,b in zip(cpu,data):
+        a.copy_(b,non_blocking=True)
+    done=torch.cuda.Event()
+    done.record()
+    def flush():
+        done.synchronize()
+        glb=GLB('Reconstruction')
+        glb.info['asset']['extras']=front
+        mat=glb.material('Captured colors')
+        x,n,f,c=[v.numpy() for v in cpu]
+        glb.add('Surface',x,n,f.view(np.uint32),mat,rgba=c.view(np.uint16),limits=limits)
+        glb.write(path)
+    return job_pool.submit(flush)

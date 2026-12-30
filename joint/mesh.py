@@ -13,7 +13,7 @@ def mesh(args,s,clock):
     mask=zeros(dim**3,(s.n+31)//32,dtype=I)
     active=empty(dim**3,dtype=I)
     total=zeros(4,dtype=I)
-    native('joint','mesh_tiles',s.n,s.w,s.h,s.cams,s.depth,s.confidence,*cfg,idx,mask,active,total,args.mesh_support)
+    native('joint','mesh_tiles',s.n,s.w,s.h,s.cams,s.depth,s.confidence,*cfg,idx,mask,active,total,args.mesh_support,args.halo)
     nb=int(total[0])
     if not 0<nb<2**22:
         raise ValueError(f"Invalid tile count {nb}")
@@ -22,7 +22,8 @@ def mesh(args,s,clock):
     v=empty(cap,6)
     labels=empty(nb,512,dtype=I)
     native('joint','mesh_tsdf',s.n,s.w,s.h,s.cams,s.depth,s.normals,s.confidence,*cfg,idx,mask,active,nb,
-           empty(nb,512,2),labels,v,total[1:],cap,args.tsdf_views,args.trunc,args.weight)
+           empty(nb,512,2),labels,v,total[1:],cap,args.tsdf_views,args.trunc,args.weight,args.bridge,
+           empty(nb,512,2) if args.bridge else None)
     nv=int(total[1])
     if not 0<nv<=cap:
         raise ValueError(f"Excess or missing mesh vertices {nv}/{cap}")
@@ -48,7 +49,7 @@ def mesh(args,s,clock):
     native('joint','mesh_finish',s.n,s.w,s.h,s.w0,s.h0,s.rgb,s.cams,s.depth,s.confidence,xyz,nv1,tri,nf1,
            view,empty(nv1,3),empty(nv1),normal,color,args.smooth)
     clock.lap('color')
-    return NS(xyz=xyz[:nv1],tri=tri[:nf1],normal=normal,color=color,tiles=nb,raw=[nv,nf],pitch=pitch)
+    return NS(xyz=xyz[:nv1],tri=tri[:nf1],normal=normal,color=color,view=view[:nv1],tiles=nb,raw=[nv,nf],pitch=pitch)
 
 def arguments(p):
     p.add_argument('--pitch',type=float,default=.0028,help='Center cell size as fraction of median scene depth')
@@ -59,3 +60,5 @@ def arguments(p):
     p.add_argument('--trunc',type=float,default=3.)
     p.add_argument('--component',type=int,default=100)
     p.add_argument('--smooth',type=int,default=3)
+    p.add_argument('--halo',type=int,choices=[0,1,2,3],default=0)
+    p.add_argument('--bridge',type=int,choices=[0,1,2,3],default=0)
