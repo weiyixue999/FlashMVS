@@ -1,0 +1,113 @@
+{
+  "options": {
+    "images": "work/data/garden/images_4",
+    "sparse": "work/data/garden24/sparse/0",
+    "out": "work/a7",
+    "device": 0,
+    "width": 768,
+    "views": 10,
+    "check_views": 20,
+    "min_views": 2,
+    "extra": 1,
+    "no_recover": false,
+    "no_planar": false,
+    "ncc": 0.45,
+    "relative": 0.02,
+    "reproj": 1.5,
+    "voxel_px": 1.5,
+    "slots": 4194304,
+    "threads": 32,
+    "runs": 3,
+    "fsync": true,
+    "holdout": 0.15
+  },
+  "timing_seconds": [
+    {
+      "fusion_ready_on_gpu": 0.4267986649647355,
+      "prepare": 0.38210875587537885,
+      "compute_overlap_io": 0.07405087584629655,
+      "write_tail": 0.008204611949622631,
+      "buffered_total": 0.464364243671298,
+      "fsync": 0.04746427433565259,
+      "total": 0.5118285180069506,
+      "upload_pyramid": 0.006090805,
+      "quarter": 0.00341961,
+      "half": 0.007264207,
+      "full": 0.02098226,
+      "consistency": 0.004571617,
+      "normals_and_fusion": 0.001703415,
+      "download": 0.021324493
+    },
+    {
+      "fusion_ready_on_gpu": 0.10538302408531308,
+      "prepare": 0.06167539581656456,
+      "compute_overlap_io": 0.06841902900487185,
+      "write_tail": 0.018652155064046383,
+      "buffered_total": 0.1487465798854828,
+      "fsync": 0.017932655289769173,
+      "total": 0.16667923517525196,
+      "upload_pyramid": 0.005815147,
+      "quarter": 0.003366501,
+      "half": 0.007252186,
+      "full": 0.020985249,
+      "consistency": 0.004556723,
+      "normals_and_fusion": 0.001693055,
+      "download": 0.016763881
+    },
+    {
+      "fusion_ready_on_gpu": 0.1044152770191431,
+      "prepare": 0.06055053370073438,
+      "compute_overlap_io": 0.06810583593323827,
+      "write_tail": 0.011644870042800903,
+      "buffered_total": 0.14030123967677355,
+      "fsync": 0.01695958198979497,
+      "total": 0.15726082166656852,
+      "upload_pyramid": 0.005996077,
+      "quarter": 0.003353247,
+      "half": 0.007262289,
+      "full": 0.020972532,
+      "consistency": 0.004552944,
+      "normals_and_fusion": 0.001696701,
+      "download": 0.016316367
+    }
+  ],
+  "recovered_pixels": 771172,
+  "planar_pixels": 47165,
+  "views": 24,
+  "points": 1313910,
+  "voxel": 0.02572694305695731,
+  "resolution_0": [
+    768,
+    498
+  ],
+  "metrics": {
+    "mean_valid": 0.8548523521168007,
+    "min_valid": 0.7217359019410977,
+    "valid_pixels": 7846806,
+    "nonempty_views": 24,
+    "holdout": {
+      "observations": 12349,
+      "covered": 0.9659891489189408,
+      "all_within_2pct": 0.9590250222690097,
+      "median_abs_rel": 0.0013647271288421284,
+      "p90_abs_rel": 0.005316110010275827,
+      "valid_within_2pct": 0.9927906781792271
+    }
+  },
+  "warm_median_seconds": {
+    "fusion_ready_on_gpu": 0.1048991505522281,
+    "prepare": 0.06111296475864947,
+    "compute_overlap_io": 0.06826243246905506,
+    "write_tail": 0.015148512553423643,
+    "buffered_total": 0.14452390978112817,
+    "fsync": 0.01744611863978207,
+    "total": 0.16197002842091024,
+    "upload_pyramid": 0.005905611999999999,
+    "quarter": 0.003359874,
+    "half": 0.0072572374999999995,
+    "full": 0.0209788905,
+    "consistency": 0.0045548335,
+    "normals_and_fusion": 0.001694878,
+    "download": 0.016540124
+  }
+}

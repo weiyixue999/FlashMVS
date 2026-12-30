@@ -1,0 +1,20 @@
+{
+  "version": "4.2.1",
+  "patchmatch_seconds": 234.99369737925008,
+  "metrics": {
+    "mean_valid": 0.8514434256121709,
+    "min_valid": 0.7286881902610441,
+    "valid_pixels": 7815515,
+    "nonempty_views": 24,
+    "holdout": {
+      "observations": 12349,
+      "covered": 0.9499554619807272,
+      "all_within_2pct": 0.9406429670418658,
+      "median_abs_rel": 0.0016651333241987996,
+      "p90_abs_rel": 0.006798082504107428,
+      "valid_within_2pct": 0.9901969141590657
+    }
+  },
+  "fusion_seconds": 1.6401925720274448,
+  "points": 193961
+}

@@ -1,0 +1,10 @@
+{
+  "depth_files": 24,
+  "normal_files": 24,
+  "nonempty": 24,
+  "valid_pixels": 7846806,
+  "coverage": 0.8548523521168006,
+  "ply_vertices": 1313910,
+  "planar_pixels": 47165,
+  "recovered_pixels": 771172
+}

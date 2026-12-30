@@ -1,0 +1,65 @@
+{
+  "options": {
+    "images": "work/data/garden/images_4",
+    "sparse": "work/data/garden24/sparse/0",
+    "out": "work/a5",
+    "device": 0,
+    "width": 768,
+    "views": 6,
+    "check_views": 20,
+    "min_views": 2,
+    "extra": 0,
+    "no_recover": false,
+    "no_planar": false,
+    "ncc": 0.55,
+    "relative": 0.015,
+    "reproj": 1.25,
+    "voxel_px": 1.5,
+    "slots": 0,
+    "threads": 32,
+    "runs": 1,
+    "fsync": false,
+    "holdout": 0.15
+  },
+  "timing_seconds": [
+    {
+      "fusion_ready_on_gpu": 0.4643365335650742,
+      "prepare": 0.43635158194229007,
+      "compute_overlap_io": 0.06937941582873464,
+      "write_tail": 0.022502460051327944,
+      "buffered_total": 0.5282334578223526,
+      "fsync": 0.0,
+      "total": 0.528234482742846,
+      "upload_pyramid": 0.006626242,
+      "quarter": 0.001832594,
+      "half": 0.003476128,
+      "full": 0.008983923,
+      "consistency": 0.004932457,
+      "normals_and_fusion": 0.00145641,
+      "download": 0.033539238
+    }
+  ],
+  "recovered_pixels": 1041714,
+  "planar_pixels": 65233,
+  "views": 24,
+  "points": 1246575,
+  "voxel": 0.02572694305695731,
+  "resolution_0": [
+    768,
+    498
+  ],
+  "metrics": {
+    "mean_valid": 0.8331325519090248,
+    "min_valid": 0.6944496736947792,
+    "valid_pixels": 7647437,
+    "nonempty_views": 24,
+    "holdout": {
+      "observations": 12349,
+      "covered": 0.954814154992307,
+      "all_within_2pct": 0.947364159041218,
+      "median_abs_rel": 0.0013899732277317496,
+      "p90_abs_rel": 0.0053539033864148326,
+      "valid_within_2pct": 0.9921974387244509
+    }
+  }
+}
