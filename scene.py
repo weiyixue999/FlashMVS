@@ -15,7 +15,7 @@ def rotation(q):
                      [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
 
 
-def read_model(root):
+def read_views(root):
     cams = {}
     with (root/'cameras.bin').open('rb') as f:
         for _ in range(struct.unpack('<Q', f.read(8))[0]):
@@ -26,14 +26,14 @@ def read_model(root):
             if model in (0,2,3):
                 p = np.r_[p[0],p]
             cams[idx] = (w,h,p)
-    buf = (root/'images.bin').read_bytes()
+    buf = np.memmap(root/'images.bin',mode='r',dtype='u1')
     views = []
     pos = 8
     for _ in range(struct.unpack_from('<Q', buf)[0]):
         iid,*pose,cid = struct.unpack_from('<i7di', buf, pos)
         pos += 64
-        end = buf.index(0,pos)
-        name = buf[pos:end].decode('utf8')
+        end = buf._mmap.find(b'\0',pos)
+        name = buf[pos:end].tobytes().decode('utf8')
         if Path(name).is_absolute() or '..' in Path(name).parts or not name:
             raise ValueError('Invalid image name')
         pos = end+1
@@ -45,6 +45,14 @@ def read_model(root):
         views.append((name,R,-R.T @ pose[4:],cams[cid],ids[ids>=0]))
     if len({v[0] for v in views}) != len(views):
         raise ValueError('Duplicate image names')
+    return sorted(views,key=lambda v:v[0])
+
+
+def read_model(root):
+    return read_views(root),*read_points(root)
+
+
+def read_points(root):
     buf = (root/'points3D.bin').read_bytes()
     total, = struct.unpack_from('<Q',buf)
     pos = 8
@@ -61,7 +69,7 @@ def read_model(root):
     ids = data[:,:8].copy().view('<i8').ravel()
     X = data[:,8:].copy().view('<f8')
     order = ids.argsort()
-    return sorted(views,key=lambda v:v[0]),ids[order],X[order]
+    return ids[order],X[order]
 
 
 def read_image(folder,item,dst):
@@ -86,13 +94,13 @@ def read_image(folder,item,dst):
 
 
 def prepare(args):
-    views,ids,X = read_model(args.sparse)
+    views = read_views(args.sparse)
     n = len(views)
     if not 3<=n<=2048:
         raise ValueError(f'Need 3..2048 registered images, got {n}')
     # A single split by 3D point ID applies to all views. No withheld point is
     # used in a prior, depth range, baseline estimate or the visibility graph.
-    test = np.random.default_rng(2026).random(len(X)) < args.holdout
+
     wh = []
     for name,R,C,(w,h,p),_ in views:
         scale = min(1.,args.width/max(w,h))
@@ -105,15 +113,31 @@ def prepare(args):
     seeds = np.empty((n,H//4,W//4),np.float32)
     centers = np.array([v[2] for v in views])
     R = np.array([v[1] for v in views])
+    cv2.setNumThreads(1)
+    def decode(i):
+        w,h = wh[i]
+        return read_image(args.images,views[i],imgs[i,:h,:w])
+    # Overlap compressed image I/O and decoding with the variable-length model.
+    with ThreadPoolExecutor(args.threads) as pool:
+        jobs = [pool.submit(decode,i) for i in range(n)]
+        return finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs)
+
+
+def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
+    ids,X = read_points(args.sparse)
+    test = np.random.default_rng(2026).random(len(X)) < args.holdout
+    direct = None
+    if ids[0]>=0 and ids[-1]<len(ids)*16:
+        direct = np.full(int(ids[-1])+1,-1,np.int32)
+        direct[ids] = np.arange(len(ids))
     # Cap visibility matrix cost for large sparse models.
     step = max(1,(len(ids)+32767)//32768)
     vis = np.zeros((n,(len(ids)+step-1)//step),np.float32)
-    cv2.setNumThreads(1)
     def process(i):
         w,h = wh[i]
         name,rot,C,_,pid = views[i]
-        K = read_image(args.images,views[i],imgs[i,:h,:w])
-        k = np.searchsorted(ids,pid)
+        K = jobs[i].result()
+        k = np.searchsorted(ids,pid) if direct is None else direct[pid]
         if (k>=len(ids)).any() or (ids[k]!=pid).any():
             raise ValueError(f'{name}: invalid track ID')
         cam = (X[k]-C) @ rot.T
@@ -142,7 +166,7 @@ def prepare(args):
         lut[labels[y,x]] = g[y,x]
         seeds[i] = lut[labels]
         return K,med, (uv[hold].astype(np.int32),pts[hold,2])
-    with ThreadPoolExecutor(args.threads) as pool:
+    with ThreadPoolExecutor(min(args.threads,8)) as pool:
         info = list(pool.map(process,range(n)))
     K,med,eval_points = zip(*info)
     K = np.array(K)

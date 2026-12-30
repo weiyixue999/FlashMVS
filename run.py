@@ -75,7 +75,7 @@ def save(args,meta,d,nrm,cloud):
         w,h,name = v['width'],v['height'],v['name']+'.geometric.bin'
         write_map(base/'stereo/depth_maps'/name,d[i:i+1,:h,:w])
         write_map(base/'stereo/normal_maps'/name,nrm[i,:,:h,:w])
-    with ThreadPoolExecutor(min(args.threads,8)) as pool:
+    with ThreadPoolExecutor(min(args.threads,16)) as pool:
         jobs = [pool.submit(one,i) for i in range(len(meta))]
         with (base/'fused.ply').open('wb') as f:
             f.write(('\n'.join(PLY).format(len(cloud))).encode('ascii'))
@@ -90,7 +90,7 @@ def flush_maps(folder,threads):
         with path.open('rb') as f:
             os.fsync(f.fileno())
     paths = list((folder/'stereo').rglob('*.bin'))+[folder/'fused.ply',folder/'cameras.json']
-    with ThreadPoolExecutor(min(threads,8)) as pool:
+    with ThreadPoolExecutor(min(threads,16)) as pool:
         list(pool.map(sync,paths))
 
 
@@ -130,7 +130,7 @@ def parse():
     p.add_argument('--reproj',type=float,default=1.25)
     p.add_argument('--voxel-px',type=float,default=1.5)
     p.add_argument('--slots',type=int,default=0)
-    p.add_argument('--threads',type=int,default=12)
+    p.add_argument('--threads',type=int,default=min(32,os.cpu_count() or 12))
     p.add_argument('--runs',type=int,default=1)
     p.add_argument('--fsync',action='store_true',help='Also wait for all map, PLY and camera files to reach storage')
     p.add_argument('--holdout',type=float,default=0.,help='Reserve this fraction of SfM tracks for evaluation')
