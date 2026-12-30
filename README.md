@@ -1,4 +1,4 @@
-# FlashMVS
+# FlashMVS: Wishing Is All You Need
 
 Done by GPT-Astra, no paper, just a wish.
 
