@@ -6,7 +6,7 @@ from pathlib import Path
 
 MAX_NEIGHBORS = 20
 ROOT = Path(__file__).resolve().parents[2]
-LIBRARY = ROOT / "build" / "libflashmvs.so"
+LIBRARY = ROOT / "build" / "libwishmvs.so"
 
 
 @dataclass(frozen=True)

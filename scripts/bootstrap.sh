@@ -8,7 +8,7 @@ Usage  bash scripts/bootstrap.sh
   PYTHON      Interpreter to create .venv (default python3, version 3.10+)
   CUDA_ARCH   NVCC target (default native, or sm_89 on a build host without a GPU)
   NVCC        CUDA compiler executable (default nvcc)
-The script reuses an existing .venv. Run ./flashmvs doctor to check the GPU.
+The script reuses an existing .venv. Run ./wishmvs doctor to check the GPU.
 HELP
   exit 0
 fi
@@ -25,7 +25,7 @@ echo "Installing Python dependencies in .venv"
 .venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt
 # Make the same package available to the standalone benchmark tools and tests.
 site_packages="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-printf '%s\n' "$PWD/src" > "$site_packages/flashmvs.pth"
+printf '%s\n' "$PWD/src" > "$site_packages/wishmvs.pth"
 bash build.sh
 touch .venv/.ready
-echo 'FlashMVS is ready.'
+echo 'WishMVS is ready.'

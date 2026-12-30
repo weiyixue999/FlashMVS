@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Keep paths relative to the caller, even when this launcher is on PATH.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
+interpreter="${WISHMVS_PYTHON:-${FLASHMVS_PYTHON:-}}"
+python="${interpreter:-$root/.venv/bin/python}"
+
+case "${1:-}" in
+  ""|help|-h|--help|doctor)
+    if [[ ! -x "$python" && -z "$interpreter" ]]; then python=python3; fi
+    exec "$python" -m wishmvs "$@" ;;
+  run|benchmark|validate|view|demo|-*) ;;
+  *)
+    if [[ ! -d "$1" ]]; then
+      echo "WishMVS: expected a photo directory, got $1" >&2
+      exit 2
+    fi ;;
+esac
+
+if [[ -z "$interpreter" && ( ! -x "$python" || "$root/requirements.txt" -nt "$root/.venv/.ready" ) ]]; then
+  bash "$root/scripts/bootstrap.sh"
+fi
+if [[ "$1" != view && "$1" != validate ]]; then
+  for source in "$root"/src/cuda/* "$root/build.sh"; do
+    if [[ "$source" -nt "$root/build/libwishmvs.so" ]]; then
+      bash "$root/build.sh"
+      break
+    fi
+  done
+fi
+exec "$python" -m wishmvs "$@"

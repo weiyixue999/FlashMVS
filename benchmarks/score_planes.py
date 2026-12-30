@@ -1,4 +1,4 @@
-"""Score both COLMAP and FlashMVS depth/normal maps on the same synthetic truth."""
+"""Score both COLMAP and WishMVS depth/normal maps on the same synthetic truth."""
 
 import json
 import sys
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from flashmvs.formats import read_map
+from wishmvs.formats import read_map
 
 
 def score(scene, truth):

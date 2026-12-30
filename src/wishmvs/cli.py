@@ -1,4 +1,4 @@
-"""FlashMVS command line. The only required argument is a photo directory."""
+"""WishMVS command line. The only required argument is a photo directory."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from pathlib import Path
 
 from .config import Settings
 
-HELP = """FlashMVS  •  CUDA multi-view stereo
+HELP = """WishMVS  •  CUDA multi-view stereo
 
 Usage
-  ./flashmvs /path/to/images
+  ./wishmvs /path/to/images
 
 Find a matching sparse model or estimate the cameras from the photos.
 Write depth maps, normals, support labels, fused.ply and inspect.html
@@ -30,7 +30,7 @@ Optional commands
 
 
 def parse_run(argv, *, benchmark=False):
-    command = "./flashmvs benchmark" if benchmark else "./flashmvs"
+    command = "./wishmvs benchmark" if benchmark else "./wishmvs"
     parser = argparse.ArgumentParser(prog=command, description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, metavar="IMAGES", help="Photo directory")
     parser.add_argument("-i", "--images", type=Path, help=argparse.SUPPRESS)
@@ -124,7 +124,7 @@ def run(argv, *, benchmark=False, legacy=False):
 def doctor(argv):
     from importlib import import_module
 
-    parser = argparse.ArgumentParser(prog="./flashmvs doctor", description="Check the installation")
+    parser = argparse.ArgumentParser(prog="./wishmvs doctor", description="Check the installation")
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args(argv)
     print(f"Python     {sys.version.split()[0]}   {sys.executable}")
@@ -152,7 +152,7 @@ def demo(argv):
     from .viewer import export
 
     parser = argparse.ArgumentParser(
-        prog="./flashmvs demo", description="Run a nine-view synthetic check"
+        prog="./wishmvs demo", description="Run a nine-view synthetic check"
     )
     parser.add_argument(
         "-o", "--out", type=Path, default=Path("results/demo"), help="New output directory"

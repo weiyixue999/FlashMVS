@@ -1,4 +1,4 @@
-"""CPU-only checks. The separate flashmvs demo command exercises the CUDA kernels."""
+"""CPU-only checks. The separate wishmvs demo command exercises the CUDA kernels."""
 
 import base64
 import csv
@@ -13,11 +13,11 @@ from pathlib import Path
 import numpy as np
 from benchmarks.run import SCENES, summarize
 
-from flashmvs import backend, formats, scene, synthetic, viewer
-from flashmvs.cli import parse_run
-from flashmvs.config import Settings
-from flashmvs.inputs import _cache_path, output_directory, resolve_album
-from flashmvs.validation import metrics, validate
+from wishmvs import backend, formats, scene, synthetic, viewer
+from wishmvs.cli import parse_run
+from wishmvs.config import Settings
+from wishmvs.inputs import _cache_path, output_directory, resolve_album
+from wishmvs.validation import metrics, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -186,6 +186,11 @@ class PipelineTests(unittest.TestCase):
             key.parent.mkdir()
             model.rename(key)
             self.assertEqual(resolve_album(images, None, 0, 2).source, "cached")
+            self.assertEqual(key.parent, root / ".wishmvs")
+            key.parent.rename(root / ".flashmvs")
+            legacy = resolve_album(images, None, 0, 2)
+            self.assertEqual(legacy.source, "cached")
+            self.assertEqual(legacy.sparse, root / ".flashmvs" / key.name)
             photo = images / names[0]
             photo.write_bytes(b"changed")
             self.assertNotEqual(key, _cache_path(images, names))

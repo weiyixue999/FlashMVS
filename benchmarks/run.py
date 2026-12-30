@@ -67,7 +67,7 @@ def benchmark(args):
         if not args.summarize:
             base = args.dataset / name
             cmd = [
-                str(ROOT / "flashmvs"),
+                str(ROOT / "wishmvs"),
                 "benchmark",
                 str(base / "images_4"),
                 "-s",
@@ -87,7 +87,7 @@ def benchmark(args):
             ]
             print(f"\n{name}", flush=True)
             subprocess.run(cmd, check=True)
-            stats = subprocess.check_output([str(ROOT / "flashmvs"), "validate", str(folder)])
+            stats = subprocess.check_output([str(ROOT / "wishmvs"), "validate", str(folder)])
             (folder / "validation.json").write_bytes(stats)
         report = json.loads((folder / "run.json").read_text())
         checks = json.loads((folder / "validation.json").read_text())

@@ -9,5 +9,5 @@ if [[ "$arch" == native ]] && ! nvidia-smi -L >/dev/null 2>&1; then
 fi
 echo "Building CUDA kernels ($arch)"
 "$compiler" -O3 -std=c++17 --use_fast_math -lineinfo -Xcompiler=-fPIC,-Wall \
-  -arch="$arch" --shared src/cuda/mvs.cu src/cuda/colmap.cpp -o "build/libflashmvs.$$.so"
-mv "build/libflashmvs.$$.so" build/libflashmvs.so
+  -arch="$arch" --shared src/cuda/mvs.cu src/cuda/colmap.cpp -o "build/libwishmvs.$$.so"
+mv "build/libwishmvs.$$.so" build/libwishmvs.so

@@ -1,1 +1,1 @@
-"""Reproducible evaluation utilities for FlashMVS."""
+"""Reproducible evaluation utilities for WishMVS."""

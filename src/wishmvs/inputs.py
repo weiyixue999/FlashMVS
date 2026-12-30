@@ -37,7 +37,7 @@ def _cache_path(images: Path, names: list[str]) -> Path:
         stat = (images / name).stat()
         key.update(name.encode())
         key.update(struct.pack("<Qq", stat.st_size, stat.st_mtime_ns))
-    return images.parent / ".flashmvs" / key.hexdigest()
+    return images.parent / ".wishmvs" / key.hexdigest()
 
 
 def _complete(folder: Path) -> bool:
@@ -79,6 +79,9 @@ def resolve_album(images: Path, sparse: Path | None, device: int, threads: int) 
         return Album(model, "adjacent", [])
 
     cache = _cache_path(images, names)
+    legacy = images.parent / ".flashmvs" / cache.name
+    if not _complete(cache) and _complete(legacy):
+        cache = legacy
     source = "cached"
     if not _complete(cache):
         from .sfm import estimate

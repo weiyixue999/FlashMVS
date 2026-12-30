@@ -8,11 +8,11 @@ import cv2
 import numpy as np
 import pycolmap as pc
 
-from flashmvs.cli import parse_run
-from flashmvs.colmap import read_points, read_views
-from flashmvs.formats import read_map
-from flashmvs.scene import prepare, read_image
-from flashmvs.validation import metrics
+from wishmvs.cli import parse_run
+from wishmvs.colmap import read_points, read_views
+from wishmvs.formats import read_map
+from wishmvs.scene import prepare, read_image
+from wishmvs.validation import metrics
 
 
 def setup(args):

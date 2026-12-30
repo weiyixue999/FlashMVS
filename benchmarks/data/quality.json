@@ -367,7 +367,7 @@
       }
     }
   },
-  "reference_source": "FlashMVS 60e8066, benchmarks. Retained quality fields only.",
+  "reference_source": "Commit 60e8066, benchmarks. Retained quality fields only.",
   "reference_version": "4.2.1",
   "garden_185_512_colmap": {
     "mean_valid": 0.9718971642482089,
@@ -398,7 +398,7 @@
         "valid_within_2pct": 0.9901969141590657
       }
     },
-    "flashmvs": {
+    "wishmvs": {
       "mean_valid": 0.8331325519090248,
       "min_valid": 0.6944496736947792,
       "valid_pixels": 7647437,
@@ -448,7 +448,7 @@
       "all_within_2pct": 0.9499378583305395,
       "all_within_1pct_10deg": 0.8449449642671291
     },
-    "flashmvs": {
+    "wishmvs": {
       "coverage": 0.956447776727973,
       "median_abs_rel": 0.00034942581651997706,
       "p90_abs_rel": 0.0012157084798515073,

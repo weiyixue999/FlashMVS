@@ -46,13 +46,13 @@ def load():
     library = ct.CDLL(str(LIBRARY))
     library.init_device.argtypes = [ct.c_int]
     library.parse_table.argtypes = [ct.c_char_p, ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_void_p]
-    library.flashmvs_run.argtypes = [
+    library.wishmvs_run.argtypes = [
         ct.POINTER(_Settings),
         ct.POINTER(_Buffers),
         _READY,
         ct.c_char_p,
     ]
-    library.flashmvs_run.restype = ct.c_int
+    library.wishmvs_run.restype = ct.c_int
     return library
 
 
@@ -132,7 +132,7 @@ def solve(library, cfg: Settings, scene: Scene, out: Output, on_ready) -> int:
             failures.append(exc)
 
     error = ct.create_string_buffer(1024)
-    count = library.flashmvs_run(ct.byref(settings), ct.byref(buffers), ready, error)
+    count = library.wishmvs_run(ct.byref(settings), ct.byref(buffers), ready, error)
     if count < 0:
         raise RuntimeError(error.value.decode("utf-8", errors="replace"))
     if not count:

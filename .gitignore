@@ -26,6 +26,7 @@ test_scene/
 /out/
 
 .ruff_cache/
+.wishmvs/
 .flashmvs/
 dense/
 dense-[0-9]*/

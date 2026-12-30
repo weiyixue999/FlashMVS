@@ -1,4 +1,4 @@
-"""Check all FlashMVS files. Optionally compare to synthetic Z and camera normals."""
+"""Check all WishMVS files. Optionally compare to synthetic Z and camera normals."""
 
 import argparse
 import json
@@ -105,7 +105,7 @@ def validate(root, gt=None):
         "Unexpected fused.ply size",
     )
     with ply.open("rb") as f:
-        require(f.read(len(expected)) == expected, "Invalid FlashMVS PLY header")
+        require(f.read(len(expected)) == expected, "Invalid WishMVS PLY header")
 
         for i in range(0, size, 250000):
             arr = np.fromfile(f, dtype=POINT, count=min(size - i, 250000))
@@ -137,7 +137,7 @@ def validate(root, gt=None):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="flashmvs validate", description=__doc__)
+    p = argparse.ArgumentParser(prog="wishmvs validate", description=__doc__)
     p.add_argument("out", type=Path)
     p.add_argument("--gt", type=Path)
     a = p.parse_args(argv)

@@ -1,4 +1,4 @@
-// Entry points used by flashmvs/backend.py. Every stage runs on the same stream.
+// Entry points used by wishmvs/backend.py. Every stage runs on the same stream.
 #include "runtime.cuh"
 #include "pyramid.cuh"
 #include "patchmatch.cuh"
@@ -147,7 +147,7 @@ extern "C" int init_device(int device) {
     return int(status == cudaSuccess ? cudaFree(nullptr) : status);
 }
 
-extern "C" int flashmvs_run(const Settings& cfg, const Buffers& host, Ready ready, char* error) {
+extern "C" int wishmvs_run(const Settings& cfg, const Buffers& host, Ready ready, char* error) {
     try {
         CUDA_CHECK(cudaSetDevice(cfg.device));
         if (cfg.images < 3 || cfg.images > 2048 || cfg.width < 32 || cfg.height < 32 ||

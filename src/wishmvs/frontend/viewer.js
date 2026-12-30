@@ -17,7 +17,7 @@ const pointers = new Map();
 const fmt = (n) => n.toLocaleString('en-US');
 const dataURL = (data) => 'data:image/webp;base64,' + data;
 const frame = () => frames[current];
-document.title = model.title + ' · FlashMVS';
+document.title = model.title + ' · WishMVS';
 $('scene').textContent = model.title;
 $('frame').max = frames.length;
 $('frame').disabled = frames.length === 1;

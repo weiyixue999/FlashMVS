@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flashmvs.formats import read_map
+from wishmvs.formats import read_map
 
 
 def project(path, camera, width, height):

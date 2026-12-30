@@ -1,11 +1,11 @@
-"""Compatibility for earlier scripts. New users can run ./flashmvs IMAGES."""
+"""Compatibility for earlier scripts. New users can run ./wishmvs IMAGES."""
 
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from flashmvs.cli import run  # noqa: E402
-from flashmvs.formats import read_map as read_map  # noqa: E402
+from wishmvs.cli import run  # noqa: E402
+from wishmvs.formats import read_map as read_map  # noqa: E402
 
 if __name__ == "__main__":
     args = sys.argv[1:]

@@ -1,31 +1,4 @@
 #!/usr/bin/env bash
-# Keep paths relative to the caller, even when this launcher is on PATH.
-set -euo pipefail
-root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
-python="${FLASHMVS_PYTHON:-$root/.venv/bin/python}"
-
-case "${1:-}" in
-  ""|help|-h|--help|doctor)
-    if [[ ! -x "$python" && -z "${FLASHMVS_PYTHON:-}" ]]; then python=python3; fi
-    exec "$python" -m flashmvs "$@" ;;
-  run|benchmark|validate|view|demo|-*) ;;
-  *)
-    if [[ ! -d "$1" ]]; then
-      echo "FlashMVS: expected a photo directory, got $1" >&2
-      exit 2
-    fi ;;
-esac
-
-if [[ -z "${FLASHMVS_PYTHON:-}" && ( ! -x "$python" || "$root/requirements.txt" -nt "$root/.venv/.ready" ) ]]; then
-  bash "$root/scripts/bootstrap.sh"
-fi
-if [[ "$1" != view && "$1" != validate ]]; then
-  for source in "$root"/src/cuda/* "$root/build.sh"; do
-    if [[ "$source" -nt "$root/build/libflashmvs.so" ]]; then
-      bash "$root/build.sh"
-      break
-    fi
-  done
-fi
-exec "$python" -m flashmvs "$@"
+# Keep existing command lines working after the project rename.
+set -eu
+exec "$(dirname "$(readlink -f "$0")")/wishmvs" "$@"

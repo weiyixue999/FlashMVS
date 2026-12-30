@@ -1,4 +1,4 @@
-"""Pack a FlashMVS reconstruction into an offline point cloud and map viewer."""
+"""Pack a WishMVS reconstruction into an offline point cloud and map viewer."""
 
 import argparse
 import base64
@@ -55,7 +55,7 @@ def point_data(path, limit):
     with path.open("rb") as src:
         header, end, _ = src.read(2048).partition(b"end_header\n")
     if not end or b"format binary_little_endian" not in header:
-        raise ValueError("Expected a binary FlashMVS fused.ply")
+        raise ValueError("Expected a binary WishMVS fused.ply")
     pts = np.memmap(path, mode="r", offset=len(header) + len(end), dtype=POINT)
     if not len(pts):
         raise ValueError("The cloud has no points")
@@ -152,7 +152,7 @@ def export(scene, out, limit=1400000, views=0, title=None, start=None):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="flashmvs view", description=__doc__)
+    p = argparse.ArgumentParser(prog="wishmvs view", description=__doc__)
     p.add_argument("scene", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--points", type=int, default=1400000, help="Maximum number of sampled points")
