@@ -10,7 +10,9 @@ from run import read_map
 def validate(root,gt=None):
     meta = json.loads((root/'cameras.json').read_text())
     report = json.loads((root/'run.json').read_text())
-    def frame(v):
+    source = np.load(root/'provenance.npy',mmap_mode='r') if (root/'provenance.npy').exists() else None
+    def frame(item):
+        i,v = item
         name = v['name']+'.geometric.bin'
         d = read_map(root/'stereo/depth_maps'/name)
         n = read_map(root/'stereo/normal_maps'/name)
@@ -19,6 +21,10 @@ def validate(root,gt=None):
         assert np.isfinite(d).all() and np.isfinite(n).all() and np.min(d)>=0
         d = d[0]
         valid = d>0
+        if source is not None:
+            label = source[i,:h,:w]
+            assert np.array_equal(valid,label>0)
+            assert ((label<=20)|(label==255)).all()
         norm2 = (n*n).sum(0)
         assert np.all(np.abs(norm2-valid)<1e-4), name
         K = np.array(v['K'])
@@ -33,7 +39,7 @@ def validate(root,gt=None):
             return valid.sum(),d.size,dz,angle
         return valid.sum(),d.size
     with ThreadPoolExecutor(6) as pool:
-        vals = list(pool.map(frame,meta))
+        vals = list(pool.map(frame,enumerate(meta)))
     count = sum(int(row[0]) for row in vals)
     assert count==report['metrics']['valid_pixels'] and len(meta)==report['views']
     with (root/'fused.ply').open('rb') as f:
@@ -50,6 +56,11 @@ def validate(root,gt=None):
             assert np.all(np.abs((arr['n']**2).sum(1)-1)<1e-4)
     out = dict(depth_files=len(meta),normal_files=len(meta),nonempty=sum(int(x[0]>0) for x in vals),
                valid_pixels=count,coverage=count/sum(x[1] for x in vals),ply_vertices=size)
+    if source is not None:
+        out['planar_pixels'] = int(np.count_nonzero(source==255))
+        out['recovered_pixels'] = int(np.count_nonzero(source==1))
+        assert out['planar_pixels']==report['planar_pixels']
+        assert out['recovered_pixels']==report['recovered_pixels']
     if gt:
         e = np.concatenate([x[2] for x in vals])
         a = np.concatenate([x[3] for x in vals])

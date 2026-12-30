@@ -31,7 +31,7 @@ def buffers(args,n,h,w):
         rows.reshape(-1).view(np.uint8)[::4096] = 0
     with ThreadPoolExecutor(min(args.threads,16)) as pages:
         list(pages.map(touch,[part for arr in (d,normals,cloud) for part in np.array_split(arr,min(16,args.threads))]))
-    return d,normals,cloud,np.empty((n,h,w),np.uint8),slots
+    return d,normals,cloud,np.zeros((n,h,w),np.uint8),slots
 
 
 def reconstruct(lib,args,inputs,meta,pool,buf):
@@ -39,7 +39,7 @@ def reconstruct(lib,args,inputs,meta,pool,buf):
     n,h,w,_ = imgs.shape
     d,normals,cloud,provenance,slots = buf
     cap = len(cloud)
-    stats = np.empty(7,np.float64)
+    stats = np.empty(8,np.float64)
     err = ct.create_string_buffer(1024)
     P,F,I = ct.c_void_p,ct.c_float,ct.c_int
     callback = ct.CFUNCTYPE(None, I, I)
@@ -48,12 +48,16 @@ def reconstruct(lib,args,inputs,meta,pool,buf):
     @callback
     def dispatch(first,count):
         try:
+            if first<0:
+                jobs.append(pool.submit(save_cloud,args,cloud[:count]))
+                return
             for i in range(first,first+count):
                 jobs.append(pool.submit(save_maps,args,meta[i],d[i],normals[i]))
         except Exception as exc:
             errors.append(exc)
     lib.mvs.argtypes = [I,I,I,I,P,P,P,P,F,I,I,I,I,I,F,F,F,P,P,P,P,I,P,P,callback]
     lib.mvs.restype = I
+    call_start = time.perf_counter()
     points = lib.mvs(args.device,n,w,h,imgs.ctypes.data,cams.ctypes.data,seeds.ctypes.data,
                      origin.ctypes.data,voxel,slots,args.views,args.extra,args.min_views,0 if args.no_recover else (1 if args.no_planar else 2),
                      args.ncc,args.relative,args.reproj,d.ctypes.data,normals.ctypes.data,
@@ -65,7 +69,7 @@ def reconstruct(lib,args,inputs,meta,pool,buf):
     if errors:
         raise errors[0]
     jobs.append(pool.submit(np.save,args.out/"provenance.npy",provenance))
-    return d,normals,cloud[:points],dict(zip(STAGES,stats.tolist())),jobs
+    return d,normals,cloud[:points],dict(zip(STAGES,stats.tolist())),jobs,call_start+float(stats[7])
 
 
 def write_map(path,a):
@@ -92,11 +96,15 @@ def save_maps(args,v,d,nrm):
     write_map(args.out/'stereo/normal_maps'/name,nrm[:,:h,:w])
 
 
-def save(args,meta,cloud,jobs):
+def save_cloud(args,cloud):
     base = args.out
     with (base/'fused.ply').open('wb') as f:
         f.write(('\n'.join(PLY).format(len(cloud))).encode('ascii'))
         cloud.tofile(f)
+
+
+def save(args,meta,jobs):
+    base = args.out
     (base/'cameras.json').write_text(json.dumps(meta,indent=1),encoding='utf-8')
     for job in jobs:
         job.result()
@@ -140,6 +148,7 @@ def parse():
     p.add_argument('--device',type=int,default=0)
     p.add_argument('--width',type=int,default=768,help='Max long side in output pixels')
     p.add_argument('--views',type=int,choices=range(2,13),default=6,help='Photometric source count')
+    p.add_argument('--check-views',type=int,choices=range(2,21),default=20)
     p.add_argument('--min-views',type=int,choices=range(1,7),default=2,help='Consistent source views required')
     p.add_argument('--extra',type=int,choices=range(4),default=0,help='Additional rounds per level')
     p.add_argument('--no-recover',action='store_true',help='Skip the cross-view hole recovery pass')
@@ -154,6 +163,8 @@ def parse():
     p.add_argument('--fsync',action='store_true',help='Also wait for all map, PLY and camera files to reach storage')
     p.add_argument('--holdout',type=float,default=0.,help='Reserve this fraction of SfM tracks for evaluation')
     a = p.parse_args()
+    if max(a.views,a.min_views)>a.check_views:
+        p.error('--check-views must cover photometric sources and --min-views')
     if not (0<=a.holdout<1 and a.voxel_px>0 and a.runs>=1 and a.threads>=1 and a.width>=32
             and 0<a.ncc<=1 and 0<a.relative<1 and a.reproj>0):
         p.error('Invalid size, thresholds, thread count, runs, or holdout fraction')
@@ -176,20 +187,20 @@ def main():
             def on_shape(n,h,w):
                 if buf is None or buf[0].shape!=(n,h,w):
                     pending.append(pool.submit(buffers,args,n,h,w))
-            inputs,meta,tests = prepare(args,on_shape)
+            inputs,meta,tests = prepare(args,on_shape,lib)
             if pending:
                 buf = pending[0].result()
             if startup.result():
                 raise RuntimeError('CUDA initialization failed')
             t1 = time.perf_counter()
-            d,nrm,cloud,stats,jobs = reconstruct(lib,args,inputs,meta,pool,buf)
+            d,nrm,cloud,stats,jobs,ready = reconstruct(lib,args,inputs,meta,pool,buf)
             t2 = time.perf_counter()
-            save(args,meta,cloud,jobs)
+            save(args,meta,jobs)
         t3 = time.perf_counter()
         if args.fsync:
             flush_maps(args.out,args.threads)
         t4 = time.perf_counter()
-        times = dict(prepare=t1-t,compute_overlap_io=t2-t1,write_tail=t3-t2,buffered_total=t3-t,fsync=t4-t3 if args.fsync else 0.,total=t4-t,
+        times = dict(fusion_ready_on_gpu=ready-t,prepare=t1-t,compute_overlap_io=t2-t1,write_tail=t3-t2,buffered_total=t3-t,fsync=t4-t3 if args.fsync else 0.,total=t4-t,
                      **stats)
         print(f'Run {i+1}: {len(meta)} images, {len(cloud):,} fused points',flush=True)
         print(json.dumps(times,indent=2),flush=True)

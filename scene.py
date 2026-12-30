@@ -2,10 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import struct
+import ctypes as ct
+import mmap
 import cv2
 import numpy as np
 
-V = 12
+V = 20
 
 
 def rotation(q):
@@ -26,14 +28,15 @@ def read_views(root):
             if model in (0,2,3):
                 p = np.r_[p[0],p]
             cams[idx] = (w,h,p)
-    buf = np.memmap(root/'images.bin',mode='r',dtype='u1')
+    with (root/'images.bin').open('rb') as fp:
+        buf = mmap.mmap(fp.fileno(),0,access=mmap.ACCESS_READ)
     views = []
     pos = 8
     for _ in range(struct.unpack_from('<Q', buf)[0]):
         iid,*pose,cid = struct.unpack_from('<i7di', buf, pos)
         pos += 64
-        end = buf._mmap.find(b'\0',pos)
-        name = buf[pos:end].tobytes().decode('utf8')
+        end = buf.find(b'\0',pos)
+        name = buf[pos:end].decode('utf8')
         if Path(name).is_absolute() or '..' in Path(name).parts or not name:
             raise ValueError('Invalid image name')
         pos = end+1
@@ -52,12 +55,20 @@ def read_model(root):
     return read_views(root),*read_points(root)
 
 
-def read_points(root):
+def read_points(root,lib=None):
     buf = (root/'points3D.bin').read_bytes()
     total, = struct.unpack_from('<Q',buf)
     pos = 8
     if not 0 < total <= len(buf)//51:
         raise ValueError('No sparse points or truncated points3D.bin')
+    if lib is not None:
+        ids = np.empty(total,dtype='<i8')
+        X = np.empty((total,3),dtype='<f8')
+        lib.parse_table.argtypes = [ct.c_char_p,ct.c_size_t,ct.c_size_t,ct.c_void_p,ct.c_void_p]
+        if lib.parse_table(buf,len(buf),total,ids.ctypes.data,X.ctypes.data):
+            raise ValueError('Truncated points3D.bin')
+        order = ids.argsort()
+        return ids[order],X[order]
     # Skip the variable-length tracks. Image observations already identify visibility.
     offsets = np.empty(total,dtype=np.int64)
     for i in range(total):
@@ -93,7 +104,7 @@ def read_image(folder,item,dst):
     return K
 
 
-def prepare(args, on_shape=None):
+def prepare(args, on_shape=None, lib=None):
     views = read_views(args.sparse)
     n = len(views)
     if not 3<=n<=2048:
@@ -122,11 +133,11 @@ def prepare(args, on_shape=None):
     # Overlap compressed image I/O and decoding with the variable-length model.
     with ThreadPoolExecutor(args.threads) as pool:
         jobs = [pool.submit(decode,i) for i in range(n)]
-        return finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs)
+        return finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs,lib)
 
 
-def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
-    ids,X = read_points(args.sparse)
+def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs,lib):
+    ids,X = read_points(args.sparse,lib)
     test = np.random.default_rng(2026).random(len(X)) < args.holdout
     direct = None
     if ids[0]>=0 and ids[-1]<len(ids)*16:
@@ -138,7 +149,9 @@ def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
     def process(i):
         w,h = wh[i]
         name,rot,C,_,pid = views[i]
-        K = jobs[i].result()
+        W0,H0,pm = views[i][3]
+        fx,fy,cx,cy = pm[:4]*[w/W0,h/H0,w/W0,h/H0]
+        K = np.array([[fx,0,cx],[0,fy,cy],[0,0,1.]])
         k = np.searchsorted(ids,pid) if direct is None else direct[pid]
         if (k>=len(ids)).any() or (ids[k]!=pid).any():
             raise ValueError(f'{name}: invalid track ID')
@@ -168,7 +181,7 @@ def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
         lut[labels[y,x]] = g[y,x]
         seeds[i] = lut[labels]
         return K,med, (uv[hold].astype(np.int32),pts[hold,2])
-    with ThreadPoolExecutor(min(args.threads,8)) as pool:
+    with ThreadPoolExecutor(min(args.threads,4)) as pool:
         info = list(pool.map(process,range(n)))
     K,med,eval_points = zip(*info)
     K = np.array(K)
@@ -183,7 +196,7 @@ def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
         ratio = baseline/med[i]
         rank = common[i]*np.minimum(1,ratio/.10)*np.exp(-(ratio/.42)**2)
         rank[baseline < 1e-6*med[i]] = 0
-        src = np.argsort(-rank)[:V]
+        src = np.argsort(-rank)[:args.check_views]
         src = src[rank[src]>0]
         if len(src)<args.min_views:
             raise ValueError(f'{views[i][0]} has only {len(src)} usable neighbors')
@@ -200,4 +213,6 @@ def finish(args,views,n,wh,W,H,imgs,cams,seeds,centers,R,jobs):
     origin = np.ascontiguousarray(np.median(centers,axis=0),np.float32)
     meta = [dict(name=v[0],width=w,height=h,K=k.tolist(),R=r.tolist(),C=c.tolist(),
                  neighbors=g) for v,(w,h),k,r,c,g in zip(views,wh,K,R,centers,graph)]
+    for job in jobs:
+        job.result()
     return (imgs,cams,seeds,origin,voxel),meta,eval_points

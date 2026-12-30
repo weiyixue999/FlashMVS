@@ -13,7 +13,7 @@
 #define CK(e) do { cudaError_t err=(e); if(err!=cudaSuccess) throw std::runtime_error( \
  std::string(#e)+" at line "+std::to_string(__LINE__)+": "+cudaGetErrorString(err)); }while(0)
 #define D __device__ __forceinline__
-constexpr int V=12;
+constexpr int V=20;
 struct Pair { float a[9], b[3], ix; };
 struct Cam {
     float fx,fy,cx,cy, w,h, qlo,qhi, dq;
@@ -341,7 +341,7 @@ D void put(Grid g,float3 xyz,unsigned id,unsigned score) {
     U64 key=(U64(x+1048576)<<42)|(U64(y+1048576)<<21)|U64(z+1048576);
     unsigned hash=mix32(unsigned(key)^mix32(unsigned(key>>32)));
     for(int l=0;l<96;l++) {
-        Cell* e=g.tab+((hash+l)&g.mask);
+        Cell* e=g.tab+((hash+l*((hash>>16)|1u))&g.mask);
         U64 prev=atomicCAS(&e->key,0ULL,key);
         if(!prev||prev==key) {
             atomicMax(&e->rank,(U64(score)<<32)|id);
@@ -431,6 +431,25 @@ struct Context {
 };
 #include <chrono>
 using Clock=std::chrono::steady_clock;
+// Skip variable-length sparse tracks in native code while JPEG workers run.
+// The table is little-endian. Unaligned loads go through memcpy.
+#include <cstring>
+extern "C" int parse_table(const unsigned char* ptr,size_t bytes,size_t total,
+                           long long* ids,double* xyz) {
+    size_t pos=8;
+    for(size_t i=0;i<total;i++) {
+        if(pos>bytes || bytes-pos<51) return -1;
+        U64 count;
+        std::memcpy(ids+i,ptr+pos,8);
+        std::memcpy(xyz+i*3,ptr+pos+8,24);
+        std::memcpy(&count,ptr+pos+43,8);
+        pos+=51;
+        if(count>(bytes-pos)/8) return -1;
+        pos+=count*8;
+    }
+    return 0;
+}
+
 extern "C" int init_device(int device) {
     auto status=cudaSetDevice(device);
     if(status!=cudaSuccess) return int(status);
@@ -446,6 +465,7 @@ extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const C
         CK(cudaSetDevice(device));
         if(n<3||n>2048||w%4||h%4||1LL*w*h*n>1073741823LL)throw std::runtime_error("Invalid scene size");
         auto last=Clock::now();
+        auto begin=last;
         auto lap=[&](int i) {
             CK(cudaGetLastError()); CK(cudaDeviceSynchronize());
             auto t=Clock::now();times[i]=std::chrono::duration<double>(t-last).count();last=t;
@@ -502,6 +522,9 @@ extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const C
         if(counts[1]||counts[0]>unsigned(cap)) throw std::runtime_error(
            "Voxel grid overflow. Increase --slots or --voxel-px. Lost samples: "+std::to_string(counts[1]));
         lap(5);
+        times[7]=std::chrono::duration<double>(Clock::now()-begin).count();
+        CK(cudaMemcpy(cloud,cloud_dev,sizeof(Point)*counts[0],cudaMemcpyDeviceToHost));
+        if(send) send(-1,int(counts[0]));
         // Hand completed chunks to the output queue as soon as CPU memory
         // is safe to read. Each callback only schedules independent file writes.
         for(int i=0;i<n;i+=8) {
@@ -512,7 +535,7 @@ extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const C
             if(send) send(i,num);
         }
         CK(cudaMemcpy(provenance,support,count,cudaMemcpyDeviceToHost));
-        CK(cudaMemcpy(cloud,cloud_dev,sizeof(Point)*counts[0],cudaMemcpyDeviceToHost));
+
         lap(6);
         return int(counts[0]);
     } catch(const std::exception& e) { snprintf(err,1024,"%s",e.what()); return -1; }
