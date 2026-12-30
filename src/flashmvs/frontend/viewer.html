@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>FlashMVS</title>
+    <style>
+      /* STYLES */
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:none">
+      <symbol id="back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7" /></symbol>
+      <symbol id="undo" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.8 7M4 4v6h6" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24">
+        <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+      </symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+    </svg>
+    <header>
+      <div class="identity">
+        <span class="mark"><!-- LOGO --></span><strong>FlashMVS</strong><span id="scene"></span>
+      </div>
+      <div class="summary">
+        <span id="counts"></span>
+      </div>
+    </header>
+    <main>
+      <section class="stage">
+        <section class="cloud">
+          <div class="viewport" id="viewport">
+            <canvas
+              id="cloud"
+              tabindex="0"
+              aria-label="Drag to orbit · Scroll to zoom"
+              title="Drag to orbit · Scroll to zoom"
+            ></canvas>
+            <div class="upper">
+              <span class="tag"><i></i><span>Fused cloud</span></span>
+              <div class="tools">
+                <button id="reset" class="icon" aria-label="Reset camera" title="Reset camera">
+                  <svg><use href="#undo" /></svg>
+                </button>
+                <button
+                  id="full"
+                  class="icon"
+                  aria-pressed="false"
+                  aria-label="Expand cloud"
+                  title="Expand cloud"
+                >
+                  <svg><use href="#expand" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="lower">
+              <span class="tag hint">Drag to orbit · Scroll to zoom</span>
+              <label class="tag dots"
+                ><span>Point size</span
+                ><input id="size" type="range" min="1" max="12" step="0.5" value="4"
+              /></label>
+            </div>
+          </div>
+        </section>
+        <section class="maps">
+          <button
+            class="map"
+            id="depthBtn"
+            aria-label="Enlarge depth map"
+            title="Enlarge depth map"
+          >
+            <img draggable="false" alt="" id="depth" />
+            <span class="upper"
+              ><span class="tag">Depth</span
+              ><span class="icon"
+                ><svg><use href="#expand" /></svg></span
+            ></span>
+            <span class="tag legend" id="legend"
+              ><span>Far</span><span class="bar"></span><span>Near</span></span
+            >
+          </button>
+          <div class="map">
+            <button class="image" id="normalZoom" aria-label="Enlarge map" title="Enlarge map">
+              <img draggable="false" id="normal" alt="" />
+              <span class="icon"
+                ><svg><use href="#expand" /></svg
+              ></span>
+            </button>
+            <div class="tabs">
+              <button id="normalBtn" aria-pressed="true">Normals</button>
+              <button id="maskBtn" aria-pressed="false">Support</button>
+            </div>
+            <div class="tag legend" id="sourceLegend" hidden>
+              <span class="key">Match</span><span class="key">Reprojected</span
+              ><span class="key">Plane</span>
+            </div>
+          </div>
+        </section>
+      </section>
+      <section class="player">
+        <div class="nav">
+          <button id="prev" class="icon outline" aria-label="Previous view" title="Previous view">
+            <svg><use href="#back" /></svg>
+          </button>
+          <span id="position" aria-live="polite"></span>
+          <button id="next" class="icon outline" aria-label="Next view" title="Next view">
+            <svg style="transform:rotate(180deg)"><use href="#back" /></svg>
+          </button>
+        </div>
+        <input type="range" min="1" max="2" id="frame" aria-label="Camera" title="Camera" />
+        <span id="valid"></span>
+      </section>
+      <div class="meta"><span id="name"></span><span id="sample"></span></div>
+      <details>
+        <summary>How to inspect the reconstruction</summary>
+        <p>
+          Switch cameras with the slider or the arrow keys. Drag to rotate the cloud and pinch or
+          scroll to zoom. Double-click to reset. Click a map to enlarge it. The maps stay at the
+          selected camera when you orbit.
+        </p>
+        <p>
+          Depth uses the 1st–99th percentiles of inverse depth in each view. Normals use
+          camera-space X, Y and −Z as RGB. Black marks invalid pixels. Support distinguishes matched
+          pixels, cross-view recovery and plane estimates. For measurements use the original float
+          maps and full PLY.
+        </p>
+      </details>
+    </main>
+    <dialog id="zoom">
+      <div class="dialogHeader">
+        <span id="zoomTitle"></span
+        ><button class="icon" id="close" aria-label="Close" title="Close">
+          <svg><use href="#cross" /></svg>
+        </button>
+      </div>
+      <img id="zoomImage" alt="" />
+    </dialog>
+    <script type="application/json" id="dataset">
+      DATA_BUNDLE
+    </script>
+    <script>
+      /* CLOUD */
+    </script>
+    <script>
+      /* APP */
+    </script>
+  </body>
+</html>

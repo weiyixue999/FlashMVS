@@ -8,7 +8,7 @@ __pycache__/
 *.npz
 results/
 test_scene/
-data/
+/data/
 
 *.npy
 /work/
@@ -21,3 +21,13 @@ data/
 *.key
 *.pth
 .pytest_cache/
+/inspect.html
+/demo/
+/out/
+
+.ruff_cache/
+.flashmvs/
+dense/
+dense-[0-9]*/
+/images/
+/sparse/

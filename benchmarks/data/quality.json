@@ -1,0 +1,477 @@
+{
+  "dataset": "Mip-NeRF 360",
+  "holdout_fraction": 0.15,
+  "seed": 2026,
+  "description": "Fractions are in [0,1]. Synthetic normal angles are in degrees. Each holdout applies to whole 3D tracks.",
+  "mipnerf360": {
+    "bicycle": {
+      "resolution": [
+        512,
+        340
+      ],
+      "metrics": {
+        "mean_valid": 0.7365847613610522,
+        "min_valid": 0.15265969669117646,
+        "valid_pixels": 24875587,
+        "nonempty_views": 194,
+        "holdout": {
+          "observations": 38265,
+          "covered": 0.9720893767150137,
+          "all_within_2pct": 0.933359466875735,
+          "median_abs_rel": 0.002239596774743429,
+          "p90_abs_rel": 0.010805730645492324,
+          "valid_within_2pct": 0.9601580772642955
+        }
+      },
+      "validation": {
+        "depth_files": 194,
+        "normal_files": 194,
+        "nonempty": 194,
+        "valid_pixels": 24875587,
+        "coverage": 0.7365847613610521,
+        "ply_vertices": 4116873,
+        "planar_pixels": 62912,
+        "recovered_pixels": 5010111
+      }
+    },
+    "bonsai": {
+      "resolution": [
+        512,
+        341
+      ],
+      "metrics": {
+        "mean_valid": 0.7808725446473406,
+        "min_valid": 0.5425964534457478,
+        "valid_pixels": 39809557,
+        "nonempty_views": 292,
+        "holdout": {
+          "observations": 270398,
+          "covered": 0.9793267701684184,
+          "all_within_2pct": 0.9610943867928017,
+          "median_abs_rel": 0.0012986043244554175,
+          "p90_abs_rel": 0.0053725057276069466,
+          "valid_within_2pct": 0.9813827376816411
+        }
+      },
+      "validation": {
+        "depth_files": 292,
+        "normal_files": 292,
+        "nonempty": 292,
+        "valid_pixels": 39809557,
+        "coverage": 0.7808725446473406,
+        "ply_vertices": 18663846,
+        "planar_pixels": 94261,
+        "recovered_pixels": 6620491
+      }
+    },
+    "counter": {
+      "resolution": [
+        512,
+        341
+      ],
+      "metrics": {
+        "mean_valid": 0.8610441772818915,
+        "min_valid": 0.6638906708211144,
+        "valid_pixels": 36079542,
+        "nonempty_views": 240,
+        "holdout": {
+          "observations": 149672,
+          "covered": 0.9936193810465551,
+          "all_within_2pct": 0.9686314073440591,
+          "median_abs_rel": 0.0011180785436506059,
+          "p90_abs_rel": 0.005867138173914388,
+          "valid_within_2pct": 0.9748515637082512
+        }
+      },
+      "validation": {
+        "depth_files": 240,
+        "normal_files": 240,
+        "nonempty": 240,
+        "valid_pixels": 36079542,
+        "coverage": 0.8610441772818915,
+        "ply_vertices": 7654965,
+        "planar_pixels": 82649,
+        "recovered_pixels": 4779460
+      }
+    },
+    "flowers": {
+      "resolution": [
+        512,
+        337
+      ],
+      "metrics": {
+        "mean_valid": 0.6396092584175228,
+        "min_valid": 0.23105410793768547,
+        "valid_pixels": 19092408,
+        "nonempty_views": 173,
+        "holdout": {
+          "observations": 26673,
+          "covered": 0.9595096164660893,
+          "all_within_2pct": 0.8879391144603157,
+          "median_abs_rel": 0.0037824372908135217,
+          "p90_abs_rel": 0.016839646650428423,
+          "valid_within_2pct": 0.9254092916031728
+        }
+      },
+      "validation": {
+        "depth_files": 173,
+        "normal_files": 173,
+        "nonempty": 173,
+        "valid_pixels": 19092408,
+        "coverage": 0.6396092584175228,
+        "ply_vertices": 3501101,
+        "planar_pixels": 16838,
+        "recovered_pixels": 5035556
+      }
+    },
+    "garden": {
+      "resolution": [
+        512,
+        332
+      ],
+      "metrics": {
+        "mean_valid": 0.9720254434121621,
+        "min_valid": 0.8177063723644579,
+        "valid_pixels": 30567323,
+        "nonempty_views": 185,
+        "holdout": {
+          "observations": 145558,
+          "covered": 0.9960015938663626,
+          "all_within_2pct": 0.9806262795586639,
+          "median_abs_rel": 0.0017166550855929933,
+          "p90_abs_rel": 0.006909795492229476,
+          "valid_within_2pct": 0.9845629621454586
+        }
+      },
+      "validation": {
+        "depth_files": 185,
+        "normal_files": 185,
+        "nonempty": 185,
+        "valid_pixels": 30567323,
+        "coverage": 0.9720254434121621,
+        "ply_vertices": 3460371,
+        "planar_pixels": 15227,
+        "recovered_pixels": 1965774
+      }
+    },
+    "kitchen": {
+      "resolution": [
+        512,
+        342
+      ],
+      "metrics": {
+        "mean_valid": 0.9054142447572785,
+        "min_valid": 0.6957122624269005,
+        "valid_pixels": 44233122,
+        "nonempty_views": 279,
+        "holdout": {
+          "observations": 307931,
+          "covered": 0.9965349380218296,
+          "all_within_2pct": 0.9877732349130163,
+          "median_abs_rel": 0.0008495122099795479,
+          "p90_abs_rel": 0.003006168814910222,
+          "valid_within_2pct": 0.9912078314823505
+        }
+      },
+      "validation": {
+        "depth_files": 279,
+        "normal_files": 279,
+        "nonempty": 279,
+        "valid_pixels": 44233122,
+        "coverage": 0.9054142447572785,
+        "ply_vertices": 4886965,
+        "planar_pixels": 283850,
+        "recovered_pixels": 2426818
+      }
+    },
+    "room": {
+      "resolution": [
+        512,
+        341
+      ],
+      "metrics": {
+        "mean_valid": 0.6879672722322279,
+        "min_valid": 0.1226745784457478,
+        "valid_pixels": 37355324,
+        "nonempty_views": 311,
+        "holdout": {
+          "observations": 147101,
+          "covered": 0.946975207510486,
+          "all_within_2pct": 0.8868396543871218,
+          "median_abs_rel": 0.0015995200896773308,
+          "p90_abs_rel": 0.011415271355423456,
+          "valid_within_2pct": 0.9364972254326961
+        }
+      },
+      "validation": {
+        "depth_files": 311,
+        "normal_files": 311,
+        "nonempty": 311,
+        "valid_pixels": 37355324,
+        "coverage": 0.6879672722322279,
+        "ply_vertices": 3759504,
+        "planar_pixels": 316981,
+        "recovered_pixels": 5503073
+      }
+    },
+    "stump": {
+      "resolution": [
+        512,
+        339
+      ],
+      "metrics": {
+        "mean_valid": 0.7285241519174042,
+        "min_valid": 0.3246105272861357,
+        "valid_pixels": 15806060,
+        "nonempty_views": 125,
+        "holdout": {
+          "observations": 21142,
+          "covered": 0.9773436760949769,
+          "all_within_2pct": 0.9493898401286539,
+          "median_abs_rel": 0.0013778892627622926,
+          "p90_abs_rel": 0.008076396649917874,
+          "valid_within_2pct": 0.9713981512849054
+        }
+      },
+      "validation": {
+        "depth_files": 125,
+        "normal_files": 125,
+        "nonempty": 125,
+        "valid_pixels": 15806060,
+        "coverage": 0.7285241519174042,
+        "ply_vertices": 5139222,
+        "planar_pixels": 26220,
+        "recovered_pixels": 3811625
+      }
+    },
+    "treehill": {
+      "resolution": [
+        512,
+        336
+      ],
+      "metrics": {
+        "mean_valid": 0.6123279389880952,
+        "min_valid": 0.19088890438988096,
+        "valid_pixels": 14852940,
+        "nonempty_views": 141,
+        "holdout": {
+          "observations": 41322,
+          "covered": 0.958085281448139,
+          "all_within_2pct": 0.9258022360969943,
+          "median_abs_rel": 0.0009018081610042619,
+          "p90_abs_rel": 0.006968886198845585,
+          "valid_within_2pct": 0.9663046223793887
+        }
+      },
+      "validation": {
+        "depth_files": 141,
+        "normal_files": 141,
+        "nonempty": 141,
+        "valid_pixels": 14852940,
+        "coverage": 0.6123279389880952,
+        "ply_vertices": 4838025,
+        "planar_pixels": 86248,
+        "recovered_pixels": 2651137
+      }
+    }
+  },
+  "garden_other_widths": {
+    "640": {
+      "resolution": [
+        640,
+        415
+      ],
+      "metrics": {
+        "mean_valid": 0.9727684589710192,
+        "min_valid": 0.8215850903614458,
+        "valid_pixels": 47797951,
+        "nonempty_views": 185,
+        "holdout": {
+          "observations": 145558,
+          "covered": 0.9966061638659504,
+          "all_within_2pct": 0.9802552934225532,
+          "median_abs_rel": 0.0015407544702252325,
+          "p90_abs_rel": 0.006517851638241877,
+          "valid_within_2pct": 0.9835934484089781
+        }
+      },
+      "validation": {
+        "depth_files": 185,
+        "normal_files": 185,
+        "nonempty": 185,
+        "valid_pixels": 47797951,
+        "coverage": 0.9727684589710192,
+        "ply_vertices": 5701338,
+        "planar_pixels": 35855,
+        "recovered_pixels": 3259994
+      }
+    },
+    "768": {
+      "resolution": [
+        768,
+        498
+      ],
+      "metrics": {
+        "mean_valid": 0.9727447797948553,
+        "min_valid": 0.8228722180388219,
+        "valid_pixels": 68827374,
+        "nonempty_views": 185,
+        "holdout": {
+          "observations": 145558,
+          "covered": 0.9966679948886354,
+          "all_within_2pct": 0.9793621786504348,
+          "median_abs_rel": 0.0014534247080819614,
+          "p90_abs_rel": 0.006422864168174822,
+          "valid_within_2pct": 0.9826363279176691
+        }
+      },
+      "validation": {
+        "depth_files": 185,
+        "normal_files": 185,
+        "nonempty": 185,
+        "valid_pixels": 68827374,
+        "coverage": 0.9727447797948551,
+        "ply_vertices": 8659292,
+        "planar_pixels": 58913,
+        "recovered_pixels": 4654402
+      }
+    },
+    "1297": {
+      "resolution": [
+        1297,
+        840
+      ],
+      "metrics": {
+        "mean_valid": 0.9687040085575166,
+        "min_valid": 0.8126500715937879,
+        "valid_pixels": 195245974,
+        "nonempty_views": 185,
+        "holdout": {
+          "observations": 145558,
+          "covered": 0.9954313744349331,
+          "all_within_2pct": 0.9728355707003394,
+          "median_abs_rel": 0.0014190003824001353,
+          "p90_abs_rel": 0.00724997665373231,
+          "valid_within_2pct": 0.9773004907069355
+        }
+      },
+      "validation": {
+        "depth_files": 185,
+        "normal_files": 185,
+        "nonempty": 185,
+        "valid_pixels": 195245974,
+        "coverage": 0.9687040085575167,
+        "ply_vertices": 29863070,
+        "planar_pixels": 303475,
+        "recovered_pixels": 15709834
+      }
+    }
+  },
+  "reference_source": "FlashMVS 60e8066, benchmarks. Retained quality fields only.",
+  "reference_version": "4.2.1",
+  "garden_185_512_colmap": {
+    "mean_valid": 0.9718971642482089,
+    "min_valid": 0.8060641001506024,
+    "valid_pixels": 30563289,
+    "nonempty_views": 185,
+    "holdout": {
+      "observations": 145558,
+      "covered": 0.991405487846769,
+      "all_within_2pct": 0.9688921254757553,
+      "median_abs_rel": 0.0022283616728819636,
+      "p90_abs_rel": 0.009162770335368522,
+      "valid_within_2pct": 0.9772914688823134
+    }
+  },
+  "garden_24_768": {
+    "colmap": {
+      "mean_valid": 0.8514434256121709,
+      "min_valid": 0.7286881902610441,
+      "valid_pixels": 7815515,
+      "nonempty_views": 24,
+      "holdout": {
+        "observations": 12349,
+        "covered": 0.9499554619807272,
+        "all_within_2pct": 0.9406429670418658,
+        "median_abs_rel": 0.0016651333241987996,
+        "p90_abs_rel": 0.006798082504107428,
+        "valid_within_2pct": 0.9901969141590657
+      }
+    },
+    "flashmvs": {
+      "mean_valid": 0.8331325519090248,
+      "min_valid": 0.6944496736947792,
+      "valid_pixels": 7647437,
+      "nonempty_views": 24,
+      "holdout": {
+        "observations": 12349,
+        "covered": 0.954814154992307,
+        "all_within_2pct": 0.947364159041218,
+        "median_abs_rel": 0.0013899732277317496,
+        "p90_abs_rel": 0.0053539033864148326,
+        "valid_within_2pct": 0.9921974387244509
+      }
+    },
+    "extended": {
+      "mean_valid": 0.8548523521168007,
+      "min_valid": 0.7217359019410977,
+      "valid_pixels": 7846806,
+      "nonempty_views": 24,
+      "holdout": {
+        "observations": 12349,
+        "covered": 0.9659891489189408,
+        "all_within_2pct": 0.9590250222690097,
+        "median_abs_rel": 0.0013647271288421284,
+        "p90_abs_rel": 0.005316110010275827,
+        "valid_within_2pct": 0.9927906781792271
+      }
+    },
+    "extended_validation": {
+      "depth_files": 24,
+      "normal_files": 24,
+      "nonempty": 24,
+      "valid_pixels": 7846806,
+      "coverage": 0.8548523521168006,
+      "ply_vertices": 1313910,
+      "planar_pixels": 47165,
+      "recovered_pixels": 771172
+    }
+  },
+  "planes": {
+    "colmap": {
+      "coverage": 0.9561429946979215,
+      "median_abs_rel": 0.000665544848712285,
+      "p90_abs_rel": 0.0016092834836667791,
+      "median_normal_deg": 2.2076688167769913,
+      "p90_normal_deg": 11.839346160931917,
+      "valid_within_2pct": 0.9935102422945196,
+      "all_within_2pct": 0.9499378583305395,
+      "all_within_1pct_10deg": 0.8449449642671291
+    },
+    "flashmvs": {
+      "coverage": 0.956447776727973,
+      "median_abs_rel": 0.00034942581651997706,
+      "p90_abs_rel": 0.0012157084798515073,
+      "median_normal_deg": 1.0678386345035693,
+      "p90_normal_deg": 3.4121427819704784,
+      "valid_within_2pct": 0.9967685475104952,
+      "all_within_2pct": 0.953357061178784,
+      "all_within_1pct_10deg": 0.9266400941889356
+    },
+    "validation": {
+      "depth_files": 9,
+      "normal_files": 9,
+      "nonempty": 9,
+      "valid_pixels": 847297,
+      "coverage": 0.956447776727973,
+      "ply_vertices": 68360,
+      "planar_pixels": 27910,
+      "recovered_pixels": 9594,
+      "median_abs_rel": 0.00034942581651997706,
+      "p90_abs_rel": 0.0012157084798515073,
+      "median_normal_deg": 1.0678386345035693,
+      "p90_normal_deg": 3.4121427819704784,
+      "valid_within_2pct": 0.9967685475104952
+    }
+  }
+}
