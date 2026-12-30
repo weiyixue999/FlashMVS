@@ -1,98 +1,129 @@
-# 单卡多视图立体重建
+# FlashMVS
 
-输入已配准的照片和 COLMAP 二进制稀疏模型。程序处理每张注册照片的每个像素，保留通过几何检查的深度、相机坐标系法线，融合为带颜色和世界坐标系法线的点云。无需训练或下载权重。
+从已注册的照片和 COLMAP 稀疏模型，生成每个视角的 **float32 深度图、相机法线、深度来源标签**，再融合为带 RGB 和世界坐标系法线的 PLY。使用单卡 CUDA、经典几何和多视图 PatchMatch。算法本身无需训练、权重、PyTorch 或 COLMAP 可执行文件。
 
-[运行入口](run.py) · [相机与稀疏先验](scene.py) · [CUDA 实现](src/mvs.cu) · [回读校验](validate.py) · [实测记录](benchmarks/)
+**实测建议**　对 [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) 的 Garden 全部 185 张照片，优先亚秒响应可用 512 长边。常驻进程推荐 640。768 能保留更多细节，部分轮次落盘超过 1 秒。不同数据、机器与文件系统需重新测量。
 
-## 快速运行
+## 运行
 
-Linux、NVIDIA GPU、CUDA Toolkit 和 Python 3.10+。实测使用 CUDA 12.6、GCC 11、Python 3.13、NumPy 2.5、OpenCV 5。当前目录中的动态库适用于本次测试环境。在其他机器上建议重新编译。默认编译目标为 RTX 4090 的 sm_89。
+Linux，NVIDIA GPU，CUDA Toolkit，Python 3.10+。实测用 CUDA 12.6、GCC 11、Python 3.13、NumPy 2.5、OpenCV 5。默认编译 sm_89。其他架构可设置 `CUDA_ARCH`，也可用 `NVCC` 指定工具链。
 
 ```bash
 python3 -m pip install -r requirements.txt
 bash build.sh
+
 python3 run.py --images /path/to/images --sparse /path/to/sparse/0 \
-  --out results/scene --width 1297 --fsync
+    --out results/scene --width 640 --threads 40 --fsync
+
 python3 validate.py results/scene
-python3 preview.py results/scene preview.png --index 0
+python3 viewer.py results/scene inspect.html
 ```
 
-- 修改编译目标可用 `CUDA_ARCH=sm_86 bash build.sh`。也可通过 `NVCC` 指定编译器。多 GPU 主机可设 `CUDA_VISIBLE_DEVICES=1`，默认使用可见设备中的第 0 张。
-- `--images` 指向照片根目录，文件名包含相对路径且必须与模型匹配。可使用等比例缩放后的照片。把 `--width` 设为目标长边，默认 768，最大不超过模型记录的尺寸。若照片实际更小，请手动限制长边，避免上采样。
-- `--sparse` 目录下要有 `cameras.bin`、`images.bin`、`points3D.bin`。也可直接用 [FlashSfM](https://github.com/harryzhangzhx/FlashSfM/blob/main/flashsfm/export.py) 的 `write_colmap(result, "sparse/0")` 生成这三个文件。无需 SQLite、PyTorch 或 COLMAP 可执行文件。
-- 支持 SIMPLE_PINHOLE、PINHOLE、SIMPLE_RADIAL、RADIAL、OPENCV。带畸变的照片会在内存中去畸变。其他模型可先使用 COLMAP 的 image_undistorter。每张图至少需要 3 个有效训练点和足够的共视邻居。对重叠不足的输入会报错。
-- 每次指定新的输出目录。`--runs 4` 会在同一进程内完整执行四遍，重复写同一套结果，报告首次和后三次的中位数。`--fsync` 额外等待每个数据文件同步到存储。默认 `--holdout 0` 使用全部稀疏点。
+- 输入目录中应有 `cameras.bin`、`images.bin`、`points3D.bin`。也支持 [FlashSfM 的 write_colmap](https://github.com/harryzhangzhx/FlashSfM/blob/main/flashsfm/export.py) 导出的模型。照片相对路径和朝向需与模型一致。可用等比例缩放的图像。
+- `--width` 指输出长边，默认 768。以上限与相机原始尺寸中的较小者为准。若提供了更小的照片，请指定匹配的长边，以免上采样。支持 SIMPLE_PINHOLE、PINHOLE、SIMPLE_RADIAL、RADIAL 和 OPENCV。后端按针孔模型计算，输入带径向等畸变时会先用 OpenCV 校正。其他模型建议先跑 COLMAP image_undistorter。
+- 每次请使用新目录。可用 `CUDA_VISIBLE_DEVICES=1` 选卡。默认启用至多 32 个解码线程，按 CPU 核心数酌情调节。每张图至少需要 3 个有效训练点和足够的共视邻居。对重叠不足的输入会报错。
+- 在浏览器打开生成的 `inspect.html` 即可切换相机、旋转点云和查看深度来源。交互点云最多随机抽样 140 万点，`--points` 可调整。显示用图经过编码，原始数值请从二进制文件读取。[静态预览](preview.py) 也可用 `python3 preview.py results/scene preview.png --index 0` 生成。查看器内嵌的 Noto Sans SC 字形子集采用 [SIL OFL 1.1](FONT-LICENSE.txt)。
 
-## 实测
+## 性能实测
 
-[Mip-NeRF 360](https://jonbarron.info/mipnerf360/) 的 Garden，使用官方 `images_4` 的全部 185 张照片和配套的 `sparse/0`。照片实际尺寸为 1297×840。单卡 NVIDIA GeForce RTX 4090，主机报告约 48 GiB 显存，Xeon Platinum 8473C，12 个读图线程。此处使用数据集自带位姿，未在计时中运行 FlashSfM。硬件、磁盘、系统缓存及图像内容会影响结果。
+使用官方 `garden/images_4` 全部 185 张 JPEG 和随数据提供的 `sparse/0`，输入照片实际尺寸 1297×840。单张 GeForce RTX 4090，设备报告约 48 GiB 显存。主机为 Xeon Platinum 8473C，解码使用 40 个线程。每轮都重新读图、读取模型、做 MVS 和写出所有结果。测试期间未清空文件系统缓存。
 
-| 输出尺寸 | 首轮含同步 | 后三轮含同步 | 含同步总耗时中位数¹ | 缓存写入总时长中位数¹ | 有效像素占比 | 点云 |
-|---|---:|---|---:|---:|---:|---:|
-| 768×498 | 1.65 s | 1.20 / 1.12 / 1.16 s | **1.16 s** | 1.07 s | 81.63% | 7,072,187 |
-| 1297×840 | 3.06 s | 2.36 / 2.63 / 2.69 s | **2.63 s** | 2.28 s | 79.37% | 24,034,275 |
+| 长边 | 首轮含同步落盘 | 热运行 GPU 结果就绪 | 热运行含同步落盘 | 热运行小于 1 s | 有效像素 | 融合点 |
+|---|---:|---:|---:|---:|---:|---:|
+| [512 × 332](benchmarks/final_512.json) | **0.728 s** | 0.370 s | **0.535 s** | 5 / 5 | 97.20% | 3,460,371 |
+| [640 × 415](benchmarks/final_640.json) | 1.228 s | 0.417 s | **0.670 s** | 7 / 7 | 97.28% | 5,701,338 |
+| [768 × 498](benchmarks/final_768.json) | 1.254 s | 0.487 s | **0.878 s** | 5 / 6 | 97.27% | 8,659,292 |
+| [1297 × 840](benchmarks/final_1297.json) | 4.092 s | 0.933 s | 2.588 s | 0 / 3 | 96.87% | 29,863,070 |
 
-¹ 第一轮单列。计时从读取稀疏模型开始，覆盖读图、缩放、选图、先验、GPU 传输、计算、全部深度图和法线图写入、融合点云写入和相机参数写入。同步总时长还含逐文件 fsync。未清空系统缓存。首次指该进程内的第一次调用，不含启动 Python、导入模块、编译、SfM、验证和生成预览。各项计时可查 [768 日志](benchmarks/garden_768.json) 和 [1297 日志](benchmarks/garden_1297.json)。开发早期的 768 首轮曾因回传耗时达到 8.50 s，随后加入了并行预触碰主机输出内存页。不同硬件的首轮延迟仍可能波动。
-
-高分辨率下，后三轮的预处理耗时中位数 0.44 s，GPU 调用及内存传输 0.90 s。单就三层匹配、几何检查、法线及融合约 0.31 s。GPU 计算这一部分不能代表用户等待完整文件的时间。各阶段分别取中位数，合计不一定等于总时长中位数。
+热运行取首轮之后的中位数。GPU 就绪从读模型前开始，计到所有深度、法线、来源标签和融合点云已算完并同步的内部时间点，尚需回传和写盘。完整总时长另含这些工作，并对每个深度、法线、来源、相机及点云文件执行 fsync。分块导出和 GPU 回传重叠。计时不含启动 Python、导入模块、编译、SfM、末尾统计及预览。首轮包含 CUDA 初始化，和预处理并行。未承诺冷盘或任何输入都低于 1 秒。高分辨率输出超过 4 GB，写入吞吐会影响很大。
 
 ```bash
-# GARDEN 是包含 images_4 和 sparse/0 的目录
-for side in 768 1297; do
-  python3 run.py --images "$GARDEN/images_4" --sparse "$GARDEN/sparse/0" \
-    --out "results/garden_$side" --width "$side" --holdout 0.15 --runs 4 --fsync
-  python3 validate.py "results/garden_$side"
+# GARDEN 指向含 images_4 和 sparse/0 的目录
+for pair in 512,6 640,8 768,7 1297,4; do
+    side=${pair%,*}
+    python3 run.py --images "$GARDEN/images_4" --sparse "$GARDEN/sparse/0" \
+        --out "results/garden_$side" --width "$side" --threads 40 \
+        --holdout 0.15 --runs "${pair#*,}" --fsync
+    python3 validate.py "results/garden_$side"
 done
-python3 preview.py results/garden_1297 garden.png --index 40
 ```
 
-### 质量检查
+首版 768 的 [热运行中位数](benchmarks/garden_768.json) 为 1.162 s，有效像素 81.63%。[第一轮优化](benchmarks/iteration1_768.json) 先让照片解码和轨迹解析并行，之后拓展几何验证范围、增加空洞恢复和来源标注，再将融合点云与分块深度图提前送入写盘队列。最终版有效率的提升主要来自跨视图检查。768 的 70,755,840 个像素中有 58,913 个来自平面推算，占约 0.083%。参见[回读记录](benchmarks/final_768_check.json)。早期日志中 `garden_*` 的名称保留用于对照，最终四档为 `final_*`。
 
-以固定种子 2026 对整个场景按三维点 ID 随机留出约 15%。在所有视图中排除这些点，不参与选图、深度范围或初始化。把留出点按给定相机重新投影到目标分辨率，读取对应像素的深度。对有效预测计算绝对相对误差 |Z−Zref| / Zref。两档均检查 145,558 个留出观测。
+## 与 COLMAP 的质量对照
 
-| 分辨率 | 留出观测有深度 | 有效预测误差中位数 | 有效预测 P90 | 全部观测中误差 ≤2%，无效算失败 |
+真实场景用固定的 24 张 Garden 子集，按文件名排序后取零基索引 30、32、…、76。分辨率均为 768×498，使用相同输入、内参和位姿。设置 `--holdout 0.15` 时按三维点 ID 排序，用种子 2026 留出约 15% 的点及其在所有视图的观测。留出点不参与本程序的选图、深度范围或初始化，也从 COLMAP 输入模型移除。对 12,349 个留出观测，先用相机和三维位置计算参考 Z 及像素，再读取该像素的预测。
+
+| 配置 | 全图非零覆盖率 | 有效抽检点绝对相对误差中位数 | 有效抽检点 P90 | 全部抽检点中误差 ≤2%，无效算失败 |
 |---|---:|---:|---:|---:|
-| 768×498 | 91.84% | 0.158% | 0.645% | 90.57% |
-| 1297×840 | 89.08% | 0.148% | 0.678% | 87.48% |
+| [COLMAP 4.2.1](benchmarks/colmap_garden24.json) | 85.14% | 0.167% | 0.680% | 94.06% |
+| [FlashMVS 默认](benchmarks/garden24.json) | 83.31% | 0.139% | 0.535% | 94.74% |
+| [FlashMVS 加强匹配](benchmarks/garden24_more.json) | 85.49% | 0.136% | 0.532% | 95.90% |
 
-同一 SfM 模型的位姿仍来自全部观测，稀疏特征偏向纹理丰富区域。该检查只衡量局部几何一致性。真实场景没有逐像素真值，本测试也没有证明与 COLMAP PatchMatch 的几何质量相当。枝叶、反光、遮挡边缘和弱纹理区域仍可能有空洞或离群点。两个分辨率均重新读回了全部 370 张图和整份 PLY，检查尺寸、有效掩码、数值有限性、单位法线和点数。
+加强配置的非零覆盖率含约 0.51 个百分点的平面推算，去掉这部分为 84.97%。COLMAP 用自动选择最多 20 个源视图及默认几何一致性与融合选项，在另一张同型号的单卡上跑 PatchMatch 用时约 235 s，融合用时 1.64 s。其计时不包含准备工作区。这里不直接比较融合点数，体素尺度和剔除策略不同。
 
-### 独立的合成几何测试
+本项目曾用这些场景选参数，参考相机和点源自同一份 SfM，特征多分布在纹理丰富的区域。留出点结果只能衡量稀疏位置的一致性。尚未验证真实场景的逐像素真值或激光扫描误差，无法推断全场景几何都优于 COLMAP。高覆盖率也不保证没有漂浮点或深度错误。
+
+### 复现对照
+
+```bash
+# 下列依赖只用于官方对照
+python3 -m pip install pycolmap-cuda12==4.2.1 Pillow
+python3 subset.py "$GARDEN/sparse/0" results/subset
+python3 colmap_ref.py --images "$GARDEN/images_4" --sparse results/subset \
+    --out results/colmap24 --holdout .15 --width 768 --threads 12
+python3 run.py --images "$GARDEN/images_4" --sparse results/subset \
+    --out results/flash24 --holdout .15 --width 768 --threads 32 \
+    --views 10 --extra 1 --relative .02 --reproj 1.5 --ncc .45 \
+    --slots 4194304 --runs 3 --fsync
+```
+
+对照脚本只支持无畸变针孔相机。请为新的对照实验指定新目录，以免 COLMAP 跳过已有结果。COLMAP 与本实现都在单张 4090 上测试。
+
+### 已知几何真值的测试
+
+[生成器](synthetic.py) 构造 9 个相机、两层互相遮挡的斜面、非中心主点和奇数尺寸。射线与平面求交得到稠密真值。用相同的评分脚本评估两种方法。此简单的平面场景不能代表一般实景。
+
+| 方法 | 覆盖率 | 深度相对误差中位数 | 法线角误差中位数 | 所有像素中深度误差 ≤1% 且法线误差 ≤10° |
+|---|---:|---:|---:|---:|
+| [COLMAP](benchmarks/colmap_planes.json) | 95.61% | 0.0666% | 2.21° | 84.49% |
+| [FlashMVS](benchmarks/final_planes.json) | 95.64% | 0.0349% | 1.07° | 92.66% |
+
+FlashMVS 在合成数据上约 3.15 个百分点由平面推算提供。两类误差的中位数均只统计有效像素。验证还包括所有导出文件的尺寸、有限值、深度和法线掩码、法线朝向及点云顶点数量。合成测试已通过 NVIDIA Compute Sanitizer memcheck。
 
 ```bash
 python3 synthetic.py test_scene
 python3 run.py --images test_scene/images --sparse test_scene/sparse/0 \
-  --out results/synthetic --width 383 --holdout 0.15
+    --out results/synthetic --width 383 --holdout .15
 python3 validate.py results/synthetic --gt test_scene/gt
+python3 colmap_ref.py --images test_scene/images --sparse test_scene/sparse/0 \
+    --out results/reference --width 383 --holdout .15 --threads 12
+python3 score_planes.py results/reference test_scene/gt
+python3 score_planes.py results/synthetic test_scene/gt
 ```
 
-[测试生成器](synthetic.py) 生成 9 个视角、两层有遮挡的倾斜纹理平面、非中心主点和非整齐尺寸，使用射线与平面交点构造逐像素深度和法线真值。只给算法提供间隔采样的稀疏点。实测有效像素占 88.58%，有效区域深度相对误差中位数 0.034%，法线角误差中位数 2.65°，P90 为 6.82°。[完整指标](benchmarks/two_planes.json)。这一测试在 NVIDIA Compute Sanitizer 的 memcheck 下通过。平面测试无法代表真实反光和复杂纹理场景。
+## 计算流程
 
-## 算法选择
+1. [预处理](scene.py) 并发读取完整相册与可变长度的稀疏轨迹。按共视点数和有效基线为每张图排序。大模型等间隔抽样计算共视矩阵。将稀疏点投到四分之一尺寸，以最近种子提供逆深度初值。
+2. [CUDA 匹配](src/mvs.cu) 为每个像素保存逆深度、两个方向的逆深度斜率和相似度。平面在相机中的逆深度是像素坐标的仿射函数，可以平移到邻居的像素中心。预计算相对相机矩阵，用纹理硬件在倾斜平面上投影 5×5 范围内的 13 个位置。默认对最多六张源图计算 ZNCC，取最好的两项平均。
+3. 四分之一、二分之一和全尺寸分别做 5、3、2 轮并行搜索。大范围随机假设集中在粗层。细层继承邻近的四个父平面，再传播邻域解、扰动斜率、测试相邻逆深度并做抛物线插值。双缓冲避免读写竞争，无需完整深度代价体。
+4. 用最多 20 张邻图进行深度反投影检查。默认至少两个源视图满足 1.5% 相对深度和 1.25 像素回投误差限制，在参考坐标系平均深度。缺失处用已验证邻图的前向投影提出候选，再用独立源深度和亮度确认。
+5. 剩余小空洞可用周围深度拟合局部平面。检查支持点数、二维分布、残差和外推距离。推算点不参与点云融合，也不会继续向外传播。使用 9×9 邻域估算法线，排除大幅深度突变，条件不足时使用匹配平面。GPU 体素哈希表按支持数和相似度选择代表点，以参考像素着色。
+6. [导出](run.py) 先回传点云，再每八张回传深度和法线。后台线程并发写入。重复运行复用主机目标缓冲区，每次都重新解码照片并计算，不缓存匹配结果。
 
-1. **共视选图**。用共享稀疏点数量和垂直于光轴的有效基线给邻图打分。大模型按排序后的点 ID 等间隔抽样计算共视矩阵。前四张用于光度比较，最多六张用于几何检查。稀疏点投影到 1/4 分辨率网格，用最近种子提供逆深度初值。
-2. **三层并行 PatchMatch**。每像素储存逆深度 q、沿两个图像轴的导数及相似度。利用透视相机下平面的逆深度是仿射函数这一性质，传播时可把同一平面移到当前像素。用预计算的相对投影矩阵和分层 CUDA 纹理进行斜面重投影。13 个采样位置覆盖 5×5 窗口，取最优两个邻图的零均值归一化互相关均值。每次只读上轮平面、写下一轮平面，不创建完整的深度代价体。
-3. **分配搜索预算**。1/4、1/2 和全尺寸各做 5、3、2 轮。粗层同时尝试局部与全范围随机深度，后两层由四个相邻父平面提出候选。细化结合邻域传播、斜率扰动、逆深度双侧搜索和抛物线插值。
-4. **一致性与融合**。在邻图投影处用该像素的局部平面计算亚像素深度，再反投回参考图。默认至少两个源视图同时满足深度偏差 ≤1.5% 和回投偏差 ≤1.25 像素。对通过的观测在参考坐标系平均 Z。几何验证是匹配后的独立一轮。法线通过 5×5 邻域逆深度斜率重拟合，跳过较大的深度突变。条件不足时回退到匹配平面。GPU 哈希表在每个体素选择支持视图数多、相关性高的一条观测，取其颜色、融合深度和法线。哈希表溢出会明确报错。
+## 格式与调参
 
-思路参考 [FlashSfM](https://arxiv.org/abs/2612.45186) 的稀疏先验和 GPU 批处理，以及 [多尺度 MVS](https://arxiv.org/abs/1904.08103) 的粗到细搜索。此目录为独立实现。
-
-## 结果读取
-
-- 每张照片对应 `stereo/depth_maps/<原文件名>.geometric.bin` 和 `stereo/normal_maps/<原文件名>.geometric.bin`。使用 [COLMAP 深度图与法线图布局](https://colmap.github.io/format.html#depth-and-normal-maps)，三段 ASCII 头后是逐通道的 float32 小端矩阵。
-- 深度是相机坐标 Z，沿用稀疏模型尺度。无效深度为零，法线为零向量。有效法线在相机坐标系内指向相机。像素中心为 (x+0.5,y+0.5)。
-- `cameras.json` 按文件名排序，含每幅去畸变图的实际输出尺寸、内参 K、世界到相机旋转 R、相机中心 C 和邻居的零基序号。相机坐标满足 Xcam = R (Xworld − C)。这里提供的是深度产品和相机元数据，未复制去畸变照片、重写 sparse 模型或导出 COLMAP consistency graph。
-- `fused.ply` 为世界坐标系二进制点云，含 XYZ、单位法线和 RGB。`run.json` 记录参数、各轮耗时与统计量。
+- `stereo/depth_maps/<照片名>.geometric.bin` 和 `stereo/normal_maps/<照片名>.geometric.bin` 使用 [COLMAP 的数组格式](https://colmap.github.io/format.html#depth-and-normal-maps)，ASCII 宽高与通道头，逐通道小端 float32 数据。无效像素为零。深度是相机坐标 Z，尺度来自 SfM。法线在相机坐标系内指向相机。
+- `provenance.npy` 为 uint8，形状为视图数 × 补齐高 × 补齐宽。按 `cameras.json` 顺序并裁至对应尺寸。默认 0 表示无效，1 表示跨视图恢复，2 至 20 为直接匹配的支持视图数，255 为平面推算。若手动设 `--min-views 1`，单源直接匹配也记为 1。可用 `--no-planar` 关闭平面推算，`--no-recover` 关闭两种恢复。
+- `cameras.json` 保存每张照片的名字、实际输出宽高、内参 K、世界到相机旋转 R、相机中心 C 和零基邻图索引。Xcam = R (Xworld − C)，像素中心为 (x+0.5,y+0.5)。`fused.ply` 是世界系二进制点云，含 XYZ、单位法线和 RGB。`run.json` 是参数与计时记录。未复制去畸变照片或重写 sparse 模型，也不生成 COLMAP 一致性图和网格。
+- `--views` 调节光度匹配数，`--check-views` 调节几何检查数。`--extra` 增加每个尺度的轮数。增大 `--min-views` 或 `--ncc` 可收紧过滤。调大 `--voxel-px` 可减小点云，默认边长为场景中值深度处约 1.5 像素。哈希表溢出时增加体素尺寸或将 `--slots` 调到更大的 2 的幂。
+- 所有视图在同一张卡上，宽高用最大图像尺寸补齐到 4 的倍数。补齐后的总像素数为 P，哈希槽数为 S，设备主要分配约为 38P + 16S + 27min(S,P) 字节，另需驱动和纹理对齐开销。最多 2048 张且 P < 2³⁰，实际还受显存限制。未做超大相册外存分块。
 
 ```python
 from run import read_map
-z = read_map("results/garden_1297/stereo/depth_maps/DSC07956.JPG.geometric.bin")[0]
-n = read_map("results/garden_1297/stereo/normal_maps/DSC07956.JPG.geometric.bin").transpose(1,2,0)
+z = read_map("results/garden_768/stereo/depth_maps/DSC07956.JPG.geometric.bin")[0]
+n = read_map("results/garden_768/stereo/normal_maps/DSC07956.JPG.geometric.bin").transpose(1,2,0)
 mask = z > 0
 ```
 
-## 资源与调参
-
-- 当前实现将全部视图的三层灰度纹理和两份平面状态放在一张卡上。使用最大宽高补齐到 4 的倍数。以补齐后的总像素数 P、哈希槽数 S 估计，主要设备分配约为 38P + 16S + 27min(S,P) 字节，另需驱动及纹理对齐开销。Garden 1297 档约 9.8 GiB 主分配，主机另需图像、输出和缓存空间。显存不足优先调低长边。
-- `--views 5 --extra 1` 增加匹配视图和每层迭代次数。`--min-views 3 --ncc 0.65` 收紧筛选，可能增加空洞。默认体素边长等于中值场景深度处约 1.5 个像素的投影尺寸。`--voxel-px 2.5` 可减小点云，不改变深度图分辨率。若哈希表溢出，可增大体素或把 `--slots` 提至更大的 2 的幂。
-- 最多支持 2048 张图且补齐后少于 2³⁰ 个像素，实际受显存和硬件纹理上限限制。当前版本未实现分块外存重建，未测试超大相册、鱼眼或滚动快门。
+算法设计参考 [FlashSfM](https://arxiv.org/abs/2612.45186) 的 GPU 批处理与稀疏先验，以及 [多尺度几何一致性 MVS](https://arxiv.org/abs/1904.08103) 的粗到细搜索。本仓库为独立实现。
