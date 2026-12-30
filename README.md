@@ -10,7 +10,15 @@ Done by GPT-Astra, no paper, just a wish.
 
 `images` is the path to a folder of overlapping photos of one scene. Photos can be spread across multiple subfolders.
 
-**Relightable 3D asset export** *(under exploration)* · [Garden video (3× speed, 1080p MP4)](https://github.com/weiyixue999/WishMVS/raw/refs/heads/main/docs/garden-relighting-3x.mp4)
+**[Relightable 3D asset export](docs/relighting.md)** *(under exploration)*
+
+```bash
+./wishmvs images --relight
+```
+
+Open `relight/asset.glb` in Blender or `relight/preview.html` in a browser. The first run sets up the optional dependencies.
+
+[Garden video (3× speed, 1080p MP4)](https://github.com/weiyixue999/WishMVS/raw/refs/heads/main/docs/garden-relighting-3x.mp4)
 
 <a href="https://github.com/weiyixue999/WishMVS/raw/refs/heads/main/docs/garden-relighting-3x.mp4">
   <picture>

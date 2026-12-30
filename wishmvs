@@ -6,6 +6,19 @@ export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
 interpreter="${WISHMVS_PYTHON:-${FLASHMVS_PYTHON:-}}"
 python="${interpreter:-$root/.venv/bin/python}"
 
+# The optional asset pipeline uses its own environment. Validate the input before setup.
+for option in "$@"; do
+  [[ "$option" == "--" ]] && break
+  if [[ "$option" == "--relight" ]]; then
+    asset_python="${WISHMVS_RELIGHT_PYTHON:-$root/.venv-relight/bin/python}"
+    if [[ -z "${WISHMVS_RELIGHT_PYTHON:-}" && ! -x "$asset_python" ]]; then
+      asset_python="${PYTHON:-python3}"
+    fi
+    export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2
+    exec "$asset_python" -m wishmvs "$@"
+  fi
+done
+
 case "${1:-}" in
   ""|help|-h|--help|doctor)
     if [[ ! -x "$python" && -z "$interpreter" ]]; then python=python3; fi
@@ -22,7 +35,7 @@ if [[ -z "$interpreter" && ( ! -x "$python" || "$root/requirements.txt" -nt "$ro
   bash "$root/scripts/bootstrap.sh"
 fi
 if [[ "$1" != view && "$1" != validate ]]; then
-  for source in "$root"/src/cuda/* "$root/build.sh"; do
+  for source in "$root"/src/cuda/*.{cu,cuh,cpp} "$root/build.sh"; do
     if [[ "$source" -nt "$root/build/libwishmvs.so" ]]; then
       bash "$root/build.sh"
       break

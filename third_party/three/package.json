@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild exports.js --bundle --platform=browser --format=iife --global-name=ThreeKit --target=es2020 --minify --legal-comments=inline --outfile=three.min.js"
+  },
+  "dependencies": { "three": "0.180.0" },
+  "devDependencies": { "esbuild": "0.25.11" }
+}

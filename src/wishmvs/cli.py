@@ -14,10 +14,15 @@ HELP = """WishMVS  •  CUDA multi-view stereo
 
 Usage
   ./wishmvs /path/to/images
+  ./wishmvs /path/to/images --relight
 
 Find a matching sparse model or estimate the cameras from the photos.
 Write depth maps, normals, support labels, fused.ply and inspect.html
 to a new dense/ directory beside the photos.
+
+With --relight, use the high-resolution mesh pipeline to write asset.glb,
+preview.html and report.json to relight/ beside the photos. Run
+./wishmvs --relight --help for options.
 
 Optional commands
   doctor                   Check the Python packages and CUDA device
@@ -185,7 +190,11 @@ def main(argv=None):
         print(HELP)
         return
     first, *tail = argv
-    if first == "doctor":
+    if first not in ("benchmark", "doctor", "demo", "view", "validate") and "--relight" in argv:
+        from .relight.cli import run as export_asset
+
+        export_asset(tail if first == "run" else argv)
+    elif first == "doctor":
         doctor(tail)
     elif first == "demo":
         demo(tail)

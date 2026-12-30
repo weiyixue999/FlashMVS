@@ -2,3 +2,14 @@ WishMVS
 Copyright 2026 WishMVS contributors
 
 WishMVS source code is distributed under the Apache License, Version 2.0.
+
+The optional relighting pipeline includes portions of FlashSfM.
+Copyright 2026 Hao Xuan Zhang, Zhengbo Zou. Apache License, Version 2.0.
+See third_party/FlashSfM for the original notice, license, and changes.
+
+The offline preview includes Three.js. Copyright 2010-2025 three.js authors.
+See third_party/three/LICENSE for the MIT License.
+
+Optional depth completion uses Depth Anything V2 Small by Yang et al.
+Its weights are downloaded separately under the Apache License, Version 2.0.
+See third_party/DEPTH-LICENSE and docs/relighting.md.

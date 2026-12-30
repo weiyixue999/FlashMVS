@@ -18,13 +18,13 @@ class Album:
     skipped: list[str]
 
 
-def output_directory(images: Path, requested: Path | None) -> Path:
+def output_directory(images: Path, requested: Path | None, *, name: str = "dense") -> Path:
     if requested is not None:
         if requested.exists() and (not requested.is_dir() or any(requested.iterdir())):
             raise FileExistsError(f"{requested} is not empty. Specify a new --out.")
         return requested
     for index in count(1):
-        directory = images.parent / ("dense" if index == 1 else f"dense-{index}")
+        directory = images.parent / (name if index == 1 else f"{name}-{index}")
         if not directory.exists():
             return directory
 

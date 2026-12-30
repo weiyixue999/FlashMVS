@@ -32,3 +32,9 @@ dense/
 dense-[0-9]*/
 /images/
 /sparse/
+
+.venv-relight/
+node_modules/
+
+/relight/
+/relight-[0-9]*/

@@ -1,0 +1,220 @@
+"""Run stereo directly on a registered CUDA photo batch."""
+
+import ctypes as C
+import time
+from functools import lru_cache
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from ..config import ROOT
+
+DEVICE = "cuda"
+F = torch.float32
+BYTE = torch.uint8
+INT32 = torch.int32
+
+
+@lru_cache(maxsize=1)
+def library():
+    return C.CDLL(str(ROOT / "build/relight/librelight.so"))
+
+
+def empty(*shape, dtype=F):
+    return torch.empty(*shape, device=DEVICE, dtype=dtype)
+
+
+def zeros(*shape, dtype=F):
+    return torch.zeros(*shape, device=DEVICE, dtype=dtype)
+
+
+def pointer(x):
+    if torch.is_tensor(x):
+        if not x.is_cuda or not x.is_contiguous():
+            raise ValueError("expected contiguous CUDA tensor")
+        return C.c_void_p(x.data_ptr())
+    if isinstance(x, np.ndarray):
+        if not x.flags.c_contiguous:
+            raise ValueError("expected contiguous host tensor")
+        return C.c_void_p(x.ctypes.data)
+    if isinstance(x, float):
+        return C.c_float(x)
+    return x
+
+
+def native(name, *args):
+    fn = getattr(library(), name)
+    fn.restype = C.c_int
+    err = C.create_string_buffer(1024)
+    status = fn(*(pointer(x) for x in args), err)
+    if status < 0:
+        raise RuntimeError(f"{name}: {err.value.decode()}")
+    return status
+
+
+class Clock:
+    def __init__(self):
+        self.secs = {}
+        self.start = self.last = time.perf_counter()
+
+    def lap(self, stage):
+        torch.cuda.synchronize()
+        now = time.perf_counter()
+        self.secs[stage] = now - self.last
+        self.last = now
+        return now - self.start
+
+
+def cameras(r, w, h, src, checks):
+    """Select neighbors by covisibility and transverse baseline. Camera convention is z-forward."""
+    n = len(r.names)
+    t = r.tracks
+    view = t.img.long()
+    tid = t.tid()
+    R = r.R.contiguous()
+    c = r.c.contiguous()
+    xf = w / r.size[0, 0]
+    yf = h / r.size[0, 1]
+    scale = R.new_tensor([xf, yf])
+    focal = r.fxy[r.ci.long()] * scale
+    pp = r.pp * scale
+    visibility = zeros(n, len(r.X), dtype=torch.float16)
+    visibility[view, tid] = 1
+    common = (visibility @ visibility.T).float()
+    depth = ((r.X[tid] - c[view]) * R[view, 2, :]).sum(-1).clamp_min_(1e-6)
+    order = torch.argsort(view.to(F) * 64 + torch.log(depth).clamp_(-26, 26))
+    dep = depth[order]
+    num = torch.bincount(view, minlength=n)
+    start = num.cumsum(0) - num
+    med = dep[start + num // 2]
+    edge = num // 200
+    z0 = dep[start + edge]
+    z1 = dep[start + num - 1 - edge]
+    delta = c[:, None, :] - c[None, :, :]
+    base = torch.linalg.vector_norm(delta @ R[:, :2].mT, dim=-1)
+    ratio = base / med[:, None]
+    rank = common * (ratio * 10).clamp_max_(1) * torch.exp(-(ratio / 0.42).square())
+    rank[ratio < 1e-5] = 0
+    count = min(n - 1, checks)
+    weight, ids = rank.topk(count, dim=1)
+    ids = ids.contiguous()
+    fx, fy = focal.unbind(1)
+    dx = base.gather(1, ids[:, :src]).median(1).values
+    K = zeros(n, 3, 3)
+    K[:, 0, 0] = fx
+    K[:, 1, 1] = fy
+    K[:, :2, 2] = pp
+    K[:, 2, 2] = 1
+    inv = zeros(n, 3, 3)
+    inv[:, 0, 0] = 1 / fx
+    inv[:, 1, 1] = 1 / fy
+    inv[:, :2, 2] = -pp / focal
+    inv[:, 2, 2] = 1
+    M = K @ R
+    P = M[ids]
+    rel = P @ (R.mT @ inv)[:, None]
+    b = (P @ (c[:, None, :] - c[ids]).unsqueeze(-1)).squeeze(-1)
+    cams = zeros(n, 281)
+    cams[:, :2] = focal
+    cams[:, 2:4] = pp
+    cams[:, 4] = w
+    cams[:, 5] = h
+    cams[:, 6] = 0.65 / z1
+    cams[:, 7] = 1.4 / z0
+    cams[:, 8] = 1 / (fx * dx)
+    cams[:, 9:18] = R.reshape(n, -1)
+    cams[:, 18:21] = c
+    pairs = cams[:, 21:].view(n, 20, 13)
+    pairs[:, :, 12] = -1
+    pairs[:, :count, :9] = rel.flatten(2)
+    pairs[:, :count, 9:12] = b
+    pairs[:, :count, 12] = torch.where(weight > 0, ids, -1)
+    if (weight[:, 1] <= 0).any():
+        raise RuntimeError("Insufficient covisibility")
+    # Scales anchored to the observed surfaces, not to a fixed world coordinate.
+    # Center the high-resolution region near the intersection of the viewing rays.
+    look = R[:, 2, :]
+    Q = torch.eye(3, device=DEVICE)[None] - look[:, :, None] * look[:, None, :]
+    A = Q.sum(0)
+    center0 = c.median(0).values
+    rhs = (Q @ (c - center0).unsqueeze(2)).sum(0)[:, 0]
+    focus = center0 + torch.linalg.solve(A + 0.01 * n * torch.eye(3, device=DEVICE), rhs)
+    focus = torch.where(
+        torch.linalg.norm(focus - center0) < 1.25 * med.median(), focus, r.X.median(0).values
+    )
+    scale_info = torch.cat((focus, med.median()[None], (med / fx).median()[None])).cpu().tolist()
+    return cams, tid.int(), scale_info
+
+
+def stereo(args, clock, r, rgb):
+    """Dense matching in the pinhole frame of an in-memory registered batch."""
+    n, _, h0, w0 = rgb.shape
+    w = 4 * round(min(w0, args.width) / 4)
+    h = 4 * round(h0 * w / (w0 * 4))
+    if min(h, w) < 48 or n > 2048 or n * h * w >= 1 << 30:
+        raise ValueError("Unsupported image count or output dimensions")
+    sources = min(n - 1, args.sources)
+    cams, tid, scale = cameras(r, w, h, sources, args.checks)
+    clock.lap("view_graph")
+    D = empty(n, h, w)
+    N = empty(n, 3, h, w)
+    support = empty(n, h, w, dtype=BYTE)
+    native(
+        "shared_mvs",
+        n,
+        w,
+        h,
+        w0,
+        h0,
+        rgb,
+        cams,
+        r.X,
+        r.tracks.img,
+        tid,
+        len(tid),
+        sources,
+        args.extra,
+        args.min_support,
+        args.recover,
+        float(args.ncc),
+        float(args.relative),
+        float(args.reproj),
+        D,
+        N,
+        support,
+        empty(n, h, w, 4),
+        empty(n, h, w, 4),
+    )
+    clock.lap("mvs")
+    return SimpleNamespace(
+        poses=r,
+        n=n,
+        rgb=rgb,
+        cams=cams,
+        w=w,
+        h=h,
+        w0=w0,
+        h0=h0,
+        center=scale[:3],
+        distance=scale[3],
+        pitch=scale[4],
+        depth=D,
+        normals=N,
+        confidence=support,
+    )
+
+
+def metadata(s):
+    cameras = s.cams[:, :21].cpu().numpy()
+    return [
+        dict(
+            name=name,
+            width=s.w,
+            height=s.h,
+            K=[[float(k[0]), 0, float(k[2])], [0, float(k[1]), float(k[3])], [0, 0, 1]],
+            C=k[18:].tolist(),
+            R=k[9:18].reshape(3, 3).tolist(),
+        )
+        for name, k in zip(s.poses.names, cameras)
+    ]

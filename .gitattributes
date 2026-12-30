@@ -1,0 +1,2 @@
+third_party/FlashSfM/** linguist-vendored
+third_party/three/three.min.js linguist-generated whitespace=-blank-at-eol

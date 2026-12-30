@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WishMVS · Relight</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
+<header>
+  <div id="brand"><!-- MARK --><b>WishMVS</b><span id="name"></span></div>
+  <div class="actions">
+    <button id="reset" title="Reset light, camera and surface (R)">Reset</button>
+    <button id="save" class="primary" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      Save PNG
+    </button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="Interactive scene">
+    <canvas id="view" aria-label="Drag to orbit, scroll to zoom, right drag to pan"></canvas>
+    <div class="top">
+      <div class="group" aria-label="Material">
+        <button data-mode="lit" aria-pressed="true">Relit</button>
+        <button data-mode="base">Base color</button>
+        <button data-mode="clay">Clay</button>
+        <button data-mode="normal">Normals</button>
+      </div>
+      <button id="expand" title="Toggle full screen" aria-label="Toggle full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+      </button>
+    </div>
+    <div class="bottom">
+      <span id="hint">Drag to orbit · Scroll to zoom</span>
+      <div class="group" id="views" aria-label="Camera views"></div>
+    </div>
+    <div id="loading" role="status"><span>Opening the mesh…</span></div>
+  </section>
+  <aside>
+    <div class="meta">
+      <h1>Lighting</h1>
+      <div id="stats"></div>
+    </div>
+    <fieldset id="controls" disabled>
+      <div id="looks">
+        <button data-look="0"><i></i>Left</button>
+        <button data-look="1"><i></i>Right</button>
+        <button data-look="2"><i></i>Sunset</button>
+        <button data-look="3"><i></i>Overcast</button>
+      </div>
+      <div id="sliders"></div>
+      <label class="check">Cast shadows<input id="shadows" type="checkbox" checked></label>
+    </fieldset>
+    <label class="check">Normal map<input id="detail" type="checkbox" checked></label>
+    <p id="note">Materials are estimated from one lighting condition. Some original shadows may remain.</p>
+  </aside>
+</main>
+<script type="application/json" id="metadata">__METADATA__</script>
+<script type="application/octet-stream" id="mesh">__ASSET__</script>
+<script>/* THREE */</script>
+<script>/* APP */</script>
+</body>
+</html>
