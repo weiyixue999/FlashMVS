@@ -1,0 +1,6 @@
+{
+  "name":"flashmvs-relight",
+  "private":true,
+  "scripts":{"build":"node build.cjs"},
+  "dependencies":{"three":"0.180.0","esbuild":"0.25.11"}
+}

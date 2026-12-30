@@ -378,3 +378,28 @@ extern "C" int mesh_finish(int n,int w,int h,int W,int H,const U8* rgb,const Cam
         FINISH;
     } FAILED
 }
+
+// Use face counts here to match the CPU clean_soup path. A component with
+// a handful of disconnected triangles can consume a full UV chart otherwise.
+namespace surface {
+__global__ void face_counts(int* parent,int* count,const int3* f,int nf){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=nf)return;
+    int k=find(parent,f[i].x);
+    atomicExch(parent+f[i].x,k);
+    atomicAdd(count+k,1);
+}
+__global__ void keep_faces(int* parent,const int* count,int limit,const int3* f,int nf,U8* valid){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i<nf)valid[i]=count[parent[f[i].x]]>=limit;
+}
+}
+extern "C" int select_components(int* parent,int* count,int limit,const int3* tri,int nf,U8* valid,char* err){
+    try {
+        using namespace surface;
+        components<<<(nf+255)/256,256>>>(parent,tri,nf);
+        face_counts<<<(nf+255)/256,256>>>(parent,count,tri,nf);
+        keep_faces<<<(nf+255)/256,256>>>(parent,count,limit,tri,nf,valid);
+        FINISH;
+    } FAILED
+}

@@ -16,10 +16,17 @@ def seed(args,s,clock):
     if not ng or lost or ng>slots:
         raise RuntimeError(f'Empty or overflowing surfel table ({ng} kept, {lost} collisions). Check --slot-bits')
     order=torch.argsort(keys[:ng])
+    # Subsample a spatially ordered stream rather than taking its first
+    # entries. Preserve approximate projected area after thinning.
+    ratio=1.
+    if args.max_splats and ng>args.max_splats:
+        ratio=ng/args.max_splats
+        order=order[((torch.arange(args.max_splats,device='cuda')+.5)*ratio).long().clamp_max_(ng-1)]
+        ng=len(order)
     chosen=ids[order].contiguous()
     g=empty(ng+args.sky,16)
     native('seed','seed_build',s.n,s.w,s.h,s.w0,s.h0,s.rgb,s.cams,s.depth,s.normals,s.confidence,*cfg,
-           ng,chosen,g,args.sigma,args.alpha,args.thickness,args.blend)
+           ng,chosen,g,args.sigma*ratio**.5,args.alpha,args.thickness,args.blend)
     sky=0
     if args.sky:
         tail=zeros(1,dtype=I)
@@ -33,6 +40,7 @@ def seed(args,s,clock):
 
 
 def arguments(p):
+    p.add_argument('--max-splats',type=int,default=0,help='Surface Gaussian budget, excluding the far field')
     p.add_argument('--sky',type=int,default=64000)
     p.add_argument('--sky-radius',type=float,default=7.0)
     p.add_argument('--spacing',type=float,default=.0025)

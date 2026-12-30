@@ -29,8 +29,12 @@ def island_filter(x,f,minimum):
     return f[np.bincount(group)[group]>=minimum]
 
 def remap(x,f,return_ids=False):
-    ids,inv=np.unique(f,return_inverse=True)
-    result=np.ascontiguousarray(x[ids],np.float32),np.ascontiguousarray(inv.reshape(-1,3),np.int32)
+    used=np.zeros(len(x),np.uint8)
+    used[f]=1
+    ids=np.flatnonzero(used)
+    offset=np.empty(len(x),np.int32)
+    offset[ids]=np.arange(len(ids),dtype=np.int32)
+    result=np.ascontiguousarray(x[ids],np.float32),np.ascontiguousarray(offset[f],np.int32)
     return (*result,ids) if return_ids else result
 
 def clean(x,f,minimum=1,return_ids=False):
@@ -49,8 +53,8 @@ def clean(x,f,minimum=1,return_ids=False):
 
 def ball_fit(x):
     h=x[:,1]
-    r=np.hypot(x[:,0],x[:,2])
-    pts=x[(h>.13)&(h<.205)&(r<.39)].astype(float)
+    r=x[:,0]**2+x[:,2]**2
+    pts=x[(h>.13)&(h<.205)&(r<.39**2)].astype(float)
     for _ in range(4):
         if len(pts)<12:raise ValueError('Garden split did not find the ball')
         A=np.column_stack([2*pts,np.ones(len(pts))])
@@ -73,7 +77,7 @@ def split(x,f,garden):
     # Remove unsupported fragments hanging under the center of the table.
     keep&=~((r<.435)&(h>.216)&(h<.701))
     c,d=ball_fit(x)
-    ball=(np.linalg.norm(p-c,axis=1)<d+.008)&(h>.009)
+    ball=((p[:,0]-c[0])**2+(h-c[1])**2+(p[:,2]-c[2])**2<(d+.008)**2)&(h>.009)
     still=(r<.915)&(h>.024)&(h<1.7)&keep&~ball
     vase=(r<.41)&(h>.762)&still
     table=still&~vase
@@ -83,15 +87,12 @@ def split(x,f,garden):
             ('Patio',patio,1),('Garden',surround,0)]
 
 
-def chart_part(x,f,name,res,level):
-    from .unwrap import unwrap
-    n=normals(x,f)
-    weights=None
-    if name=='Garden':
-        center=x[f].mean(1)
-        weights=np.float32(1/(1+((center*center).sum(1)/48.)))
+def chart_part(x,f,name,res,level,parallel=False):
+    from .unwrap import chart_inputs,quadrants
+    density_mode={'Garden':1,'Scene':2}.get(name,0)
+    n,weights,groups=chart_inputs(x,f,density_mode,res,parallel)
     pad=4 if res>=3072 else (3 if res>=1024 else 2)
-    order,t,uv,shape,count=unwrap(x,f,res,padding=pad,weights=weights)
+    order,t,uv,shape,count=quadrants(x,f,res,pad,weights,groups)
     return dict(X=x,N=n,T=t,order=order,uv=uv),dict(
         name=name,faces=len(f),vertices=len(x),uv_vertices=len(order),size=res,charts=count,extent=shape)
 

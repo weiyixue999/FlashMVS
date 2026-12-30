@@ -69,10 +69,12 @@ def register(args,clock,names=None):
          pipeline.estimate_focal)
     try:
         opts={}
-        if args.sfm in ('quick','swift'):
+        if args.sfm in ('quick','swift','broad'):
             frontend.vote=lambda d,c:_vote(d,c,k=256,tile=16)
             opts.update(K=4096,KM=1536,KW=3072,nbr=16,always=9,minv=4)
-        if args.sfm=='swift':
+        if args.sfm=='broad':
+            opts.update(K=8192,KM=4096,KW=8192,nbr=20,peak=.002)
+        if args.sfm in ('swift','broad'):
             backend.rotation_averaging=partial(old[1],l1=4,gm=10)
             backend.lud_positions=partial(old[2],iters=8)
             backend.scaled_positions=partial(old[3],iters=6)
@@ -80,16 +82,30 @@ def register(args,clock,names=None):
             opts.update(it0=6,itf=6,loose=0)
         elif args.sfm=='fine':
             opts.update(KM=4096,KW=8192)
+        elif args.sfm=='thorough':
+            opts.update(K=16384,KM=6144,KW=8192,nbr=32,always=16,peak=.0018)
         images=Photos(args.images,names,_decoders[args.threads],args.fast_decode,native)
         if len(images.names)<4:
             raise ValueError("Need at least four undistorted, equal-size images")
-        r=pipeline.run(images,**opts)
+        if 0<args.feature_width<images.W:
+            # A smaller SIFT pyramid can match wide baselines more reliably.
+            # Keep the one decoded RGB tensor at full resolution for stereo.
+            width=args.feature_width
+            height=round(width*images.H/images.W)
+            def gray(a,b):
+                batch=images.gray(a,b).float()[:,None]
+                return torch.nn.functional.interpolate(batch,size=(height,width),mode='area')[:,0].round_().byte().contiguous()
+            features=NS(names=images.names,W=width,H=height,gray=gray,
+                        size=np.tile(np.int32([width,height]),(len(images.names),1)))
+        else:features=images
+        r=pipeline.run(features,**opts)
         clock.lap("photos_to_poses")
     finally:
         (frontend.vote,backend.rotation_averaging,backend.lud_positions,backend.scaled_positions,
          pipeline.estimate_focal)=old
     if not r.reg.all():
-        raise RuntimeError(f"Only {int(r.reg.sum())}/{len(r.reg)} registered. Try --sfm fine.")
+        failed=[name for name,ok in zip(r.names,r.reg) if not ok]
+        raise RuntimeError(f"Only {int(r.reg.sum())}/{len(r.reg)} registered. Failed: {failed[:8]}. Try --sfm broad or thorough.")
     return r,images.rgb
 
 def cameras(r,w,h,src,checks):

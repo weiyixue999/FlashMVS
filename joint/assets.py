@@ -17,18 +17,23 @@ from .proxies import collision
 BUDGETS=[(480000,8192),(137000,4096),(43000,2048)]
 
 
-def arguments(p):
+def arguments(p,offline=False):
     p.add_argument('--assets',choices=['scene','garden'],help='Bake the optional editable GLBs after timed export')
     p.add_argument('--asset-dir',type=Path,help='Use a new output directory for the asset bundle')
     p.add_argument('--levels',type=int,choices=[1,2,3],default=3)
     p.add_argument('--repairs',action='store_true',help='Removable fitted Garden leg ends')
+    p.add_argument('--backdrop',action='store_true',help='Separate photographic backdrop for rays missing the surface')
+    if offline:return
     p.add_argument('--save-state',type=Path,help='Optional new directory for re-baking with assets.py')
     p.add_argument('--live',choices=['scene','garden'],help='Include diffuse and relightable UV GLB files in the timed path')
     p.add_argument('--live-faces',type=int,default=128000,help='Approximate budget before cleanup and cropping')
-    p.add_argument('--live-res',type=int,choices=[1024,2048,3072,4096,6144],default=2048)
+    p.add_argument('--live-res',type=int,choices=[1024,2048,3072,4096,6144,8192],default=2048)
+    p.add_argument('--scene-name',help='Short title for the offline relighting tool')
+    p.add_argument('--viewer',type=Path,help='Compiled relight template. Include standalone HTML in the delivery clock.')
+    p.add_argument('--live-codec',choices=['gpu','cpu'],default='gpu')
 
 
-def deliver(s,x,t,color,frame,output,garden,levels,repairs):
+def deliver(s,x,t,color,frame,output,garden,levels,repairs,backdrop=False):
     start=perf_counter()
     if garden and abs(frame.get('assumed_table_height_m',0)-.75)>1.e-6:
         raise ValueError('Garden example requires --table-height .75')
@@ -57,7 +62,8 @@ def deliver(s,x,t,color,frame,output,garden,levels,repairs):
             unwrapped=perf_counter()
             stats=baking.bake(s,tree,folder,output/(name+suffix+'.glb'),
                        detail=output/'Patio.glb' if garden and level==0 else None,
-                       relight=output/(name+'_Relight'+suffix+'.glb'))
+                       relight=output/(name+'_Relight'+suffix+'.glb'),
+                       background=output/'Backdrop.glb' if backdrop and level==0 else None)
             if level==0 and garden:
                 pieces={q['name']:np.load(folder/q['file'])['X'] for q in cfg['parts'] if q['name'] in ('Table','Vase and flowers')}
                 report['collision']=collision(pieces['Table'],pieces['Vase and flowers'],output/'Collision.glb')

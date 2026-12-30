@@ -59,9 +59,17 @@ class Delivery:
         if args.mesh_format in ('ply','both'):
             self.submit('mesh.ply',mesh_bytes(m))
         if args.mesh_format in ('glb','both'):
-            from .frame import level
-            s.frame=level(s,m,args.table_height) if args.table_height else dict(
-                rotation=np.eye(3).tolist(),origin=[0,0,0],meters_per_unit=1.,unit='arbitrary')
+            from .frame import level,upright
+            if args.table_height:
+                s.frame=level(s,m,args.table_height)
+            elif args.live=='scene' or args.assets=='scene':
+                s.frame=upright(s)
+            else:
+                s.frame=dict(rotation=np.eye(3).tolist(),origin=[0,0,0],meters_per_unit=1.,unit='arbitrary')
+            if args.live=='scene' or args.assets=='scene':
+                from .viewer import cameras
+                s.frame['views']=cameras(s)
+                s.frame['title']=args.scene_name or 'Scene'
             self.jobs.append(write_glb(self.out/'mesh.glb',s.frame,m,self.pool))
             self.jobs.append(self.pool.submit(sync_write,self.out/'transform.json',json.dumps(s.frame).encode()))
         cams=json.dumps(metadata(s),separators=(',',':')).encode()

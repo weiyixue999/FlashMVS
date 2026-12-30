@@ -12,7 +12,9 @@ QUALITY={**FAST,'sfm':'fine','width':1024,'fast_decode':False,'sources':9,'extra
          'pitch':.00128,'radius':.295,'trunc':3.7,'halo':2,'bridge':3,'tsdf_views':36,'smooth':5,
          'component':100,'fit_width':1088,'steps':1200,'spacing':.0018,'alpha':.61,
          'lr':[.58,3.8,3.2,1.4,.25],'min_grad':0.}
-PRESETS={'standard':{},'fast':FAST,'quality':QUALITY}
+PORTABLE={**FAST,'pitch':.00206,'spacing':.00235,'max_splats':1160000,'halo':2,'bridge':3,
+          'steps':264,'sigma':.35,'live_res':4096,'live_faces':180000}
+PRESETS={'standard':{},'fast':FAST,'portable':PORTABLE,'quality':QUALITY}
 
 def parse(p,argv=None):
     # Apply profiles before the final parse so explicit flags always win.
@@ -30,8 +32,9 @@ def options():
     p.add_argument('--runs',type=int,default=1)
     p.add_argument('--threads',type=int,default=min(os.cpu_count() or 8,44))
     p.add_argument('--fast-decode',action=argparse.BooleanOptionalAction,default=True)
-    p.add_argument('--sfm',choices=['swift','quick','standard','fine'],default='quick')
+    p.add_argument('--sfm',choices=['swift','quick','standard','fine','broad','thorough'],default='quick')
     p.add_argument('--width',type=int,default=512)
+    p.add_argument('--feature-width',type=int,default=0,help='Cap the width used only for feature extraction')
     p.add_argument('--sources',type=int,default=6)
     p.add_argument('--checks',type=int,default=20)
     p.add_argument('--extra',type=int,default=0)

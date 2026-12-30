@@ -28,3 +28,5 @@ wait "$f"
 wait "$g"
 g++ -O3 -std=c++17 -shared -fPIC src/inspect.cpp -o libinspect.so
 g++ -O3 -std=c++17 -shared -fPIC src/unwrap.cpp -o libunwrap.so
+"${NVCC:-nvcc}" -O3 -std=c++17 --use_fast_math -Xcompiler=-fPIC,-Wall \
+   -arch="${CUDA_ARCH:-sm_89}" --shared src/compress.cu -lnvjpeg -o libcompress.so

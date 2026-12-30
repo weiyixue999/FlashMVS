@@ -49,7 +49,8 @@ class GLB:
         if image is not None:
             pbr['baseColorTexture']=self.texture(name,image,mime)
         if roughness is not None:
-            pbr['metallicRoughnessTexture']=self.texture(name+' | Roughness',roughness,'image/png')
+            typ='image/png' if bytes(roughness[:4])==b'\x89PNG' else 'image/jpeg'
+            pbr['metallicRoughnessTexture']=self.texture(name+' | Roughness',roughness,typ)
         item=dict(name=name,doubleSided=True,pbrMetallicRoughness=pbr)
         if unlit:
             item['extensions']={'KHR_materials_unlit':{}}
@@ -57,7 +58,7 @@ class GLB:
         self.info['materials'].append(item)
         return len(self.info['materials'])-1
     def add(self,name,xyz,normal,tri,material,uv=None,rgba=None,limits=None,origin=None):
-        if origin is not None:
+        if origin is not None and np.any(origin):
             xyz=np.float32(xyz-np.float32(origin))
         attrs={'POSITION':self.accessor(xyz,'VEC3',bounds=True,limits=limits),
                'NORMAL':self.accessor(normal,'VEC3')}
@@ -72,14 +73,15 @@ class GLB:
         if origin is not None:node['translation']=np.asarray(origin,float).tolist()
         self.info['nodes'].append(node)
         self.info['scenes'][0]['nodes'].append(len(self.info['nodes'])-1)
-    def write(self,path):
+    def blocks(self):
         self.info['buffers'][0]['byteLength']=self.offset
         js=json.dumps(self.info,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()
         js+=b' '*(-len(js)%4)
+        return (struct.pack('<4sIIII',b'glTF',2,28+len(js)+self.offset,len(js),0x4e4f534a),
+                js,struct.pack('<II',self.offset,0x004e4942),*self.chunks)
+
+    def write(self,path,blocks=None):
         with Path(path).open('wb') as fp:
-            fp.write(struct.pack('<4sIIII',b'glTF',2,28+len(js)+self.offset,len(js),0x4e4f534a))
-            fp.write(js)
-            fp.write(struct.pack('<II',self.offset,0x004e4942))
-            for chunk in self.chunks:fp.write(chunk)
+            for chunk in blocks if blocks is not None else self.blocks():fp.write(chunk)
             fp.flush()
             os.fsync(fp.fileno())

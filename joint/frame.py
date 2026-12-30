@@ -44,3 +44,21 @@ def level(s,surface,target):
 
 def basis(frame):
     return np.float32(frame['rotation']),np.float32(frame['origin']),frame['meters_per_unit']
+
+
+def upright(s):
+    """Infer Y-up from camera roll, without a metric or object-size prior."""
+    r=s.cams[:,9:18].reshape(-1,3,3).cpu().numpy().astype(np.float64)
+    right=r[:,0]
+    observed=unit(-np.median(r[:,1],axis=0))
+    values,vectors=np.linalg.eigh(right.T@right)
+    inferred=vectors[:,0]
+    if inferred@observed<0:inferred=-inferred
+    # A straight trajectory leaves the vertical underdetermined. With
+    # sufficient horizontal variation fit the plane of camera right axes.
+    conditioned=values[1]>2*values[0]+.001*len(right)
+    up=inferred if conditioned and inferred@observed>.57 else observed
+    x=unit(right[0]-up*(right[0]@up))
+    A=np.stack([x,up,np.cross(x,up)])
+    return dict(rotation=A.tolist(),origin=list(s.center),meters_per_unit=3./s.distance,
+                unit='arbitrary',alignment='camera roll estimate',nominal_depth=3.)

@@ -2,6 +2,8 @@
 """One-pass reconstruction from photos. See JOINT.md for the timing protocol."""
 import json
 import time
+import copy
+import os
 from joint.geometry import Clock,torch,np,reconstruct
 from joint.config import options,parse
 from joint.mesh import mesh
@@ -13,8 +15,13 @@ def config(argv=None):
     p=options()
     p.add_argument('--sh-degree',type=int,choices=[1,3],default=1)
     p.add_argument('--no-export',action='store_true',help='GPU-only benchmark, saves only run.json')
+    p.add_argument('--fresh-runs',action='store_true',help='Write each timed run into a new run-NNN subfolder')
     arguments(p)
     a=parse(p,argv)
+    if a.fresh_runs and a.no_export:
+        p.error('--fresh-runs requires file export')
+    if a.viewer and (not a.viewer.is_file() or not a.live or not a.backdrop or a.live_codec!='gpu'):
+        p.error('--viewer needs an existing template, --live, --backdrop and --live-codec gpu')
     if a.assets and (a.no_export or a.mesh_format!='both'):
         p.error('--assets requires --mesh-format both and file export')
     if a.asset_dir and not a.assets:
@@ -23,8 +30,14 @@ def config(argv=None):
         p.error('--live needs GLB export and --live-faces between 30000 and 800000')
     if 'garden' in (a.assets,a.live) and a.table_height!=.75:
         p.error('The calibrated Garden split uses --table-height .75')
-    if a.repairs and 'garden' not in (a.assets,a.live):
+    if a.repairs and (not(a.assets or a.live) or 'scene' in (a.assets,a.live)):
         p.error('--repairs only applies to the Garden example')
+    if a.backdrop and not (a.live or a.assets):
+        p.error('--backdrop requires --live or --assets')
+    if a.feature_width and a.feature_width<128:
+        p.error('--feature-width must be zero or at least 128')
+    if a.max_splats and a.max_splats<50000:
+        p.error('--max-splats must be zero or at least 50000')
     if a.table_height is not None and not a.table_height>0:
         p.error('--table-height must be positive')
     if a.save_state and (a.no_export or a.mesh_format!='both'):
@@ -87,7 +100,22 @@ def main():
     a.out.mkdir(parents=True,exist_ok=False)
     reports=[]
     for i in range(a.runs):
-        info,s,surface,model=build(a,deliver=not a.no_export)
+        start=time.perf_counter()
+        job=copy.copy(a)
+        if a.fresh_runs:
+            job.out=a.out/f'run-{i+1:03d}'
+            job.out.mkdir()
+        info,s,surface,model=build(job,deliver=not a.no_export)
+        if a.fresh_runs:
+            info['folder']=job.out.name
+            # Persist the directory entry in addition to fsync of each file
+            # and the containing job directory in Delivery.finish.
+            fd=os.open(a.out,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+            wall=time.perf_counter()-start
+            info['stages']['request_overhead']=wall-info['total']
+            info['total']=wall
         print(f"#{i+1}: {info['registered']}/{s.n} photos, {info['faces']:,} faces, {model.ng:,} splats,"
               f" GPU ready {info['ready']:.4f} s, total {info['total']:.4f} s",flush=True)
         print(' '.join(f'{k}={t*1000:.1f}' for k,t in info['stages'].items()),flush=True)
@@ -100,7 +128,7 @@ def main():
     report=dict(options=vars(a),device=torch.cuda.get_device_name(),torch=str(torch.__version__),
                 peak_torch_gib=torch.cuda.max_memory_allocated()/2**30,runs=reports,last=stats)
     if not a.no_export:
-        report['bytes']={p.name:p.stat().st_size for p in a.out.iterdir()}
+        report['bytes']={p.name:p.stat().st_size for p in job.out.iterdir()}
     if a.runs>1:
         warm=reports[1:]
         report['warm']={k:dict(zip(['min','median','p95','max'],np.percentile([row[k] for row in warm],[0,50,95,100]).tolist()),
@@ -117,8 +145,8 @@ def main():
         save_report()
     if a.assets:
         from joint.assets import deliver
-        extra=deliver(s,surface.xyz,surface.tri,surface.color,s.frame,a.asset_dir or a.out/'assets',
-                      a.assets=='garden',a.levels,a.repairs)
+        extra=deliver(s,surface.xyz,surface.tri,surface.color,s.frame,a.asset_dir or job.out/'assets',
+                      a.assets=='garden',a.levels,a.repairs,a.backdrop)
         report['additional_assets_seconds']=extra['elapsed']
         save_report()
 

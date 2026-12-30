@@ -76,7 +76,12 @@ def light_study(s,lighting):
     sky=s.world.node_tree.nodes.get('Background')
     d=bpy.data.lights.new('Sun','SUN')
     d.angle=.09
+    pivot=bpy.data.objects.new('Adjust sun direction',None)
+    pivot.empty_display_type='ARROWS'
+    pivot.empty_display_size=.28
+    lighting.objects.link(pivot)
     o=bpy.data.objects.new('Sun',d)
+    o.parent=pivot
     lighting.objects.link(o)
     s.frame_start=1
     s.frame_end=4
@@ -121,6 +126,33 @@ def configure(s,a):
     s.view_settings.look='None'
 
 
+def add_backdrop(folder,scene):
+    # The file by itself is an unlit display cylinder. Use a diffuse
+    # camera-only material in Cycles, so the optional fill follows the sky
+    # and cannot shadow, reflect in, or indirectly illuminate the scan.
+    path=folder/'Backdrop.glb'
+    if not path.exists():return
+    collection=group('06  Optional distant backdrop',scene)
+    for o in load(path):
+        move(o,collection)
+        o.visible_shadow=o.visible_glossy=o.visible_diffuse=False
+        o.visible_transmission=o.visible_volume_scatter=False
+        o['Display only']='Photographic cylinder behind missing rays. Hide this collection to see mesh coverage.'
+        mat=o.data.materials[0]
+        nodes=mat.node_tree.nodes
+        links=mat.node_tree.links
+        tex=next(n for n in nodes if n.type=='TEX_IMAGE')
+        output=next(n for n in nodes if n.type=='OUTPUT_MATERIAL')
+        for n in list(nodes):
+            if n not in (tex,output):nodes.remove(n)
+        diffuse=nodes.new('ShaderNodeBsdfDiffuse')
+        tex.location=(-400,0)
+        diffuse.location=(-50,0)
+        output.location=(220,0)
+        links.new(tex.outputs['Color'],diffuse.inputs['Color'])
+        links.new(diffuse.outputs[0],output.inputs['Surface'])
+
+
 def build(a):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s=bpy.context.scene
@@ -148,6 +180,7 @@ def build(a):
         o.hide_render=True
     proxy.hide_render=True
     proxy.hide_viewport=True
+    add_backdrop(a.folder,s)
     apply_frame(s,cameras,a.poses)
     light_study(s,lighting)
     bpy.ops.object.select_all(action='DESELECT')
@@ -172,21 +205,25 @@ def build(a):
     notes.write("""GARDEN    /    185 photographs
 F12 renders the current frame. Frames 1 and 2 move the same directional
 light from left to right. Frame 3 is warm low sun. Frame 4 is sky alone.
-To set your own light, rotate Sun and change its energy, or add lights.
-The sample presets animate Sun and the World color. Remove those keyframes
+Rotate Adjust sun direction to offset all presets, or add your own lights.
+Sun energy is keyed. Zero energy on frame 4 leaves the sky alone.
+The presets animate Sun and the World color. Remove those keyframes
 before editing across several frames. Shift+Alt+Z or the overlays icon toggles overlays.
 Switch cameras using the 04 Cameras collection, then Ctrl+Numpad 0.
 
 The estimated Base Color and Roughness textures are packed. These are
-approximate, not measured material properties. Some lighting is retained.
+approximations. No measured material properties are available. Some lighting is retained.
 Use Garden.glb for the original capture appearance. Open gaps can remain
 behind objects and at the edge of the photographic coverage.
+Collection 06, when present, is a removable camera-only photographic
+backdrop. Disable it to see the mesh alone.
 The table height is assumed to be 0.75 m. The mesh named Leg extensions
 is an optional fitted repair. Collision proxies are hidden, approximate
 and have no rigid-body behavior assigned.
 
 素材来源为 Mip-NeRF 360 的 Garden。按 F12 渲染。帧 1、2 切换左右光，
 帧 3 是低角度暖光，帧 4 只有环境光。灯光和世界背景使用关键帧。
+旋转 Adjust sun direction 可统一调整入射方向。06 集合是可关闭的远景。
 物体可分别选择。贴图已经打包。桌高假定为 75 厘米。桌腿拟合件可单独隐藏。
 """)
     if any(im.source=='FILE' and not im.packed_file for im in bpy.data.images):
@@ -203,9 +240,11 @@ def check(a):
     meshes=[o for o in s.objects if o.type=='MESH' and not o.hide_render]
     cams=[o for o in s.objects if o.type=='CAMERA']
     assert len(cams)==4 and s.camera.name=='01  Table'
-    assert len(files)==2*len(meshes)
+    layers=[o for o in meshes if o.name.startswith('Backdrop')]
+    assert len(files)==2*len(meshes)-len(layers)
+    assert all(not (o.visible_shadow or o.visible_diffuse or o.visible_glossy) for o in layers)
     report=dict(blender=bpy.app.version_string,packed_images=len(files),
-                objects=[dict(name=o.name,vertices=len(o.data.vertices),faces=len(o.data.polygons),
+                backdrop_layers=len(layers),objects=[dict(name=o.name,vertices=len(o.data.vertices),faces=len(o.data.polygons),
                               uv_layers=len(o.data.uv_layers)) for o in meshes],
                 camera=s.camera.name,lights=[])
     out=a.folder/'Previews';out.mkdir(exist_ok=True)

@@ -20,3 +20,34 @@ def reduce(x,t,goal,center,radius,garden=False,max_rounds=38,samples=False):
         raise ValueError(f'Invalid reduced output {shape}')
     result=outx[:n],outf[:m],steps
     return (*result,source[:n]) if samples else result
+
+
+def clean_cuda(x,t,minimum=4):
+    """Keep the first face for each unoriented triple. Return the vertex gather."""
+    if len(x)>=2**21 or t.dtype!=I or not t.is_contiguous() or t.shape[1:]!=(3,):
+        raise ValueError("Expected fewer than 2^21 vertices and contiguous int32 faces")
+    a,b,c=t.unbind(1)
+    lo=torch.minimum(torch.minimum(a,b),c)
+    hi=torch.maximum(torch.maximum(a,b),c)
+    mid=a+b+c-lo-hi
+    keys=(lo.long()<<42)+(mid.long()<<21)+hi
+    q=x[a]
+    area=torch.linalg.cross(x[b]-q,x[c]-q).square().sum(1)
+    key,idx=torch.sort(keys,stable=True)
+    unique=torch.ones_like(key,dtype=torch.bool)
+    unique[1:]=key[1:]!=key[:-1]
+    valid=(area>1.e-20)&area.isfinite()
+    valid[idx]=unique&valid[idx]
+    t=t[valid]
+    if len(t)==0:raise ValueError("Degenerate mesh")
+    parent=torch.arange(len(x),dtype=I,device=x.device)
+    keep=empty(len(t),dtype=torch.bool)
+    native('joint','select_components',parent,torch.zeros_like(parent),minimum,t,len(t),keep)
+    t=t[keep]
+    if len(t)==0:raise ValueError("Empty surface after cleanup")
+    used=torch.zeros_like(parent,dtype=torch.bool)
+    used[t]=True
+    ids=torch.nonzero(used).flatten()
+    remap=torch.empty_like(parent)
+    remap[ids]=torch.arange(len(ids),dtype=I,device=x.device)
+    return x[ids],remap[t],ids

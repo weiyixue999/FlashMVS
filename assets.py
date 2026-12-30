@@ -13,10 +13,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--reconstruction',type=Path,required=True,help='Folder with mesh.ply and transform.json')
     p.add_argument('--state',type=Path,required=True)
-    assets.arguments(p)
+    assets.arguments(p,offline=True)
     a=p.parse_args()
-    if not a.assets or not a.asset_dir or a.save_state:
-        p.error('Provide --assets [scene|garden] and --asset-dir. Omit --save-state.')
+    if not a.assets or not a.asset_dir:
+        p.error('Provide --assets [scene|garden] and --asset-dir.')
+    if a.repairs and a.assets!='garden':p.error('--repairs requires --assets garden')
     d=PlyData.read(a.reconstruction/'mesh.ply',known_list_len={'face':{'vertex_indices':3}})
     frame=json.loads((a.reconstruction/'transform.json').read_text())
     v=d['vertex'].data
@@ -25,7 +26,7 @@ def main():
     rgb=gpu(np.stack([v[k] for k in ('red','green','blue')],1))
     tri=gpu(np.int32(d['face'].data['vertex_indices']))
     s=baking.state(a.state)
-    assets.deliver(s,xyz,tri,rgb,frame,a.asset_dir,a.assets=='garden',a.levels,a.repairs)
+    assets.deliver(s,xyz,tri,rgb,frame,a.asset_dir,a.assets=='garden',a.levels,a.repairs,a.backdrop)
 
 
 if __name__=='__main__':main()

@@ -291,3 +291,116 @@ extern "C" int tangent_atlas(const P* x,int nv,const Face* tri,int nf,const floa
         return -1;
     }
 }
+
+// Compact, deduplicate and filter disconnected components in linear storage.
+// Original vertex IDs are returned for cached attributes such as sky transfer.
+namespace {
+struct Sets {
+    vector<int> next;
+    explicit Sets(int n):next(n,-1){}
+    int root(int i){
+        while(next[i]>=0){
+            int j=next[i];
+            if(next[j]>=0)next[i]=next[j];
+            i=j;
+        }
+        return i;
+    }
+    void merge(int a,int b){
+        a=root(a);b=root(b);
+        if(a==b)return;
+        if(next[a]>next[b])std::swap(a,b);
+        next[a]+=next[b];next[b]=a;
+    }
+};
+Face ordered(Face f){
+    if(f[0]>f[1])std::swap(f[0],f[1]);
+    if(f[1]>f[2])std::swap(f[1],f[2]);
+    if(f[0]>f[1])std::swap(f[0],f[1]);
+    return f;
+}
+}
+extern "C" int clean_soup(const P* x,int nv,const Face* f,int nf,int minimum,
+                           int* ids,Face* out,int* count,char* err){
+    try{
+        Sets sets(nv);
+        size_t capacity=1;
+        while(capacity<size_t(nf)*2)capacity*=2;
+        vector<int> slots(capacity,-1);
+        int m=0;
+        for(int i=0;i<nf;i++){
+            Face v=f[i];
+            auto key=ordered(v);
+            if(key[0]<0||key[2]>=nv)throw std::runtime_error("invalid vertex index");
+            P p=x[v[0]],q=x[v[1]],r=x[v[2]];
+            P n=(q-p).cross(r-p);
+            float a=n.dot(n);
+            if(!(a>1.e-20f)||!std::isfinite(a))continue;
+            unsigned h=unsigned(key[0])*73856093u^unsigned(key[1])*19349663u^unsigned(key[2])*83492791u;
+            h&=capacity-1;
+            while(slots[h]!=-1&&ordered(out[slots[h]])!=key)h=(h+1)&(capacity-1);
+            if(slots[h]!=-1)continue;
+            slots[h]=m;
+            out[m++]=v;
+            sets.merge(v[0],v[1]);sets.merge(v[1],v[2]);
+        }
+        vector<int> size(nv,0),remap(nv,-1);
+        for(int i=0;i<m;i++)size[sets.root(out[i][0])]++;
+        int k=0,total=0;
+        for(int i=0;i<m;i++){
+            Face v=out[i];
+            if(size[sets.root(v[0])]<minimum)continue;
+            for(auto& a:v){
+                if(remap[a]<0){ids[total]=a;remap[a]=total++;}
+                a=remap[a];
+            }
+            out[k++]=v;
+        }
+        if(k==0)throw std::runtime_error("empty surface after cleanup");
+        *count=k;
+        return total;
+    }catch(const std::exception& e){std::snprintf(err,1024,"%s",e.what());return -1;}
+}
+
+// Gather per-part normals, weights and the spatial partitions in one pass
+// over the index buffer. Compute normals before cuts to avoid shading seams.
+extern "C" int chart_inputs(const P* x,int nv,const Face* f,int nf,int garden,int depth,
+        P* normals,float* weight,int* order,char* err){
+    try{
+        if(nv<1||nf<1||depth<0||depth>6||nf<(1<<depth))
+            throw std::runtime_error("invalid input to spatial partition");
+        std::fill(normals,normals+nv,P{0,0,0});
+        vector<P> c(nf);
+        for(int i=0;i<nf;i++){
+            Face v=f[i];
+            for(int j:v)if(j<0||j>=nv)throw std::runtime_error("mesh index out of range");
+            P a=x[v[0]],b=x[v[1]],d=x[v[2]],n=(b-a).cross(d-a);
+            for(int j:v)normals[j]=normals[j]+n;
+            P p=c[i]=(a+b+d)*(1.f/3.f);
+            // The generic camera frame centers the high-resolution volume
+            // at the optical target, with median subject depth of three.
+            // Without this falloff a few distant triangles exhaust an atlas.
+            weight[i]=garden?1.f/(1.f+p.dot(p)/(garden==1?48.f:4.5f)):1.f;
+            order[i]=i;
+        }
+        for(int i=0;i<nv;i++){
+            float a=normals[i].len();
+            normals[i]=a>1e-12f?normals[i]*(1.f/a):P{0,1,0};
+        }
+        for(int j=0;j<depth;j++)for(int group=0;group<(1<<j);group++){
+            int first=group*nf/(1<<j),last=(group+1)*nf/(1<<j),mid=(2*group+1)*nf/(2<<j);
+            P low=c[order[first]],high=low;
+            for(int k=first+1;k<last;k++){
+                P p=c[order[k]];
+                low={min(low.x,p.x),min(low.y,p.y),min(low.z,p.z)};
+                high={max(high.x,p.x),max(high.y,p.y),max(high.z,p.z)};
+            }
+            P v=high-low;
+            auto member=(v.x>=v.y&&v.x>=v.z)?&P::x:(v.y>=v.z?&P::y:&P::z);
+            std::nth_element(order+first,order+mid,order+last,[&](int a,int b){
+                return c[a].*member<c[b].*member;
+            });
+        }
+        return 0;
+    }catch(const std::exception& e){std::snprintf(err,1024,"%s",e.what());return -1;}
+}

@@ -78,22 +78,24 @@ def priors(x,kind):
     return material,rough
 
 
-def fit(h,colors,parts):
+def fit(h,colors,parts,max_samples=None):
     # Unknown reflectance per approximate chromaticity / material family.
     # Eliminate these nuisance variables by weighted demeaning in each group,
     # then estimate a regularized, robust lighting curve in log space.
-    rgb=linear(colors)
+    step=1 if not max_samples else max(1,len(h)//max_samples)
+    rgb=linear(colors[::step])
     lum=rgb@np.float32([.2126,.7152,.0722])
     chroma=rgb/np.maximum(rgb.sum(1,keepdims=True),.016)
-    cls=(np.int32(12*chroma[:,0])*16+np.int32(12*chroma[:,2]))+parts*256
+    cls=(np.int32(12*chroma[:,0])*16+np.int32(12*chroma[:,2]))+parts[::step]*256
     y=np.log(np.maximum(lum,.005))
     vis,dx,dy,dz=h.T
     base=np.maximum(.20,vis+.44*dy+.27)
     design=np.stack([np.log(base),dx/base,dy/base,dz/base],1).astype(np.float64)
-    target=np.c_[design,y]
+    target=np.c_[design[::step],y]
     prior=np.array([.80,0.,.04,0.])
     # Bound the effect of the far surround, where the scan is least complete.
-    focus=np.where(parts==8,.042,np.where((parts==6)|(parts==4),.25,1.))
+    samples=parts[::step]
+    focus=np.where(samples==8,.042,np.where((samples==6)|(samples==4),.25,1.))
     focus*=(lum>.007)&(lum<.83)
     w=focus
     def mean(values,weight):

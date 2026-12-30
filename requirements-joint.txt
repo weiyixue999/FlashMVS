@@ -1,0 +1,8 @@
+# Install PyTorch separately for your CUDA runtime. See JOINT.md.
+numpy==2.2.6
+scipy==1.15.3
+pillow==12.2.0
+simplejpeg==1.10.1
+opencv-python-headless==4.13.0.92
+plyfile==1.1.3
+pybase64==1.4.2

@@ -198,3 +198,73 @@ extern "C" int atlas(int n,int w,int h,int W,int H,const U8* rgb,const Cam* cams
         FINISH;
     } FAILED
 }
+
+// Optional photographic backdrop. Rasterize coverage from the actual UV mesh
+// and collect only camera rays which missed it. Never feed the result back
+// into the depth, point cloud, GS fitting, or mesh quality measurements.
+namespace surround {
+D V3 project(const Cam& c,V3 x){
+    V3 p=at(c,x);
+    return vec(c.fx*p.x/p.z+c.cx-.5f,c.fy*p.y/p.z+c.cy-.5f,p.z);
+}
+__global__ void cover(int n,const int3* tri,const V3* xyz,const Cam* cams,int w,int h,unsigned* mask){
+    int i=blockIdx.x*blockDim.x+threadIdx.x,k=blockIdx.y;
+    if(i>=n)return;
+    auto t=tri[i]; auto &c=cams[k];
+    V3 a=project(c,xyz[t.x]),b=project(c,xyz[t.y]),d=project(c,xyz[t.z]);
+    if(a.z<=.02f||b.z<=.02f||d.z<=.02f)return;
+    int x0=max(0,__float2int_ru(fminf(a.x,fminf(b.x,d.x))));
+    int y0=max(0,__float2int_ru(fminf(a.y,fminf(b.y,d.y))));
+    int x1=min(w-1,__float2int_rd(fmaxf(a.x,fmaxf(b.x,d.x))));
+    int y1=min(h-1,__float2int_rd(fmaxf(a.y,fmaxf(b.y,d.y))));
+    if(x0>x1||y0>y1)return;
+    b-=a;d-=a;
+    float det=b.x*d.y-b.y*d.x;
+    if(fabsf(det)<1.e-10f)return;
+    b=b/det;d=d/det;
+    for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
+        float u=(x-a.x)*d.y-(y-a.y)*d.x,v=b.x*(y-a.y)-b.y*(x-a.x);
+        if(u>=-.00001f&&v>=-.00001f&&u+v<=1.00001f){
+            int j=(k*h+y)*w+x;
+            atomicOr(mask+(j>>5),1u<<(j&31));
+        }
+    }
+}
+__global__ void collect(int w,int h,const Cam* cams,Photos photos,const unsigned* mask,
+                        float radius,float low,float high,int tw,int th,float4* sum,float4* ground){
+    int p=blockIdx.x*blockDim.x+threadIdx.x,k=blockIdx.y,j=k*w*h+p;
+    if(p>=w*h||(mask[j>>5]&(1u<<(j&31))))return;
+    float u=p%w+.5f,v=p/w+.5f;
+    auto &c=cams[k];
+    V3 ray=tmul(c.R,vec((u-c.cx)/c.fx,(v-c.cy)/c.fy,1.f)),a=center(c);
+    float q=ray.x*ray.x+ray.z*ray.z,b=a.x*ray.x+a.z*ray.z,d=a.x*a.x+a.z*a.z-radius*radius;
+    if(q<.0001f||d>=0.f)return;
+    float t=(sqrtf(b*b-q*d)-b)/q;
+    V3 point=a+t*ray;
+    V3 rgb=photos.read(k,u*photos.w/w,v*photos.h/h);
+    float4* s;
+    if(point.y<low){
+        if(ray.y>=0||a.y<=low)return;
+        point=a+((low-a.y)/ray.y)*ray;
+        int x=min(th-1,max(0,int((.5f+.5f*point.x/radius)*th)));
+        int y=min(th-1,max(0,int((.5f-.5f*point.z/radius)*th)));
+        s=ground+y*th+x;
+    }else{
+        float ty=(high-point.y)/(high-low);
+        if(!(ty>=0&&ty<1))return;
+        float tx=atan2f(point.x,point.z)*.1591549430918953f+.5f;
+        int x=min(tw-1,max(0,int(tx*tw))),y=min(th-1,int(ty*th));
+        s=sum+y*tw+x;
+    }
+    atomicAdd(&s->x,rgb.x);atomicAdd(&s->y,rgb.y);atomicAdd(&s->z,rgb.z);atomicAdd(&s->w,1.f);
+}
+}
+extern "C" int missed_rays(int n,int w,int h,const Cam* cams,int W,int H,const U8* rgb,
+            int nf,const int3* f,const V3* x,unsigned* mask,float radius,float low,float high,
+            int tw,int th,float4* sum,float4* ground,char* err){
+    try{
+        surround::cover<<<dim3((nf+127)/128,n),128>>>(nf,f,x,cams,w,h,mask);
+        surround::collect<<<dim3((w*h+255)/256,n),256>>>(w,h,cams,{rgb,W,H},mask,radius,low,high,tw,th,sum,ground);
+        FINISH;
+    }FAILED
+}
