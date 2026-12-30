@@ -13,7 +13,7 @@
 #define CK(e) do { cudaError_t err=(e); if(err!=cudaSuccess) throw std::runtime_error( \
  std::string(#e)+" at line "+std::to_string(__LINE__)+": "+cudaGetErrorString(err)); }while(0)
 #define D __device__ __forceinline__
-constexpr int V=6;
+constexpr int V=12;
 struct Pair { float a[9], b[3], ix; };
 struct Cam {
     float fx,fy,cx,cy, w,h, qlo,qhi, dq;
@@ -211,6 +211,124 @@ __global__ void check(const Cam* cams,const float4* planes,float* depth,unsigned
     }
     if(cnt>=least) {depth[id]=acc/(1+cnt); supports[id]=cnt;}
 }
+// A missing depth can be recovered only if at least two measured source
+// depths agree with the proposed reference ray. Never read another fill.
+// The guide is forward-warped from measured pixels, nearest positive Z wins.
+__global__ void scatter(const Cam* cams,const float* d,int* guide,int w,int h) {
+    int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y,i=blockIdx.z;
+    if(x>=w||y>=h)return;
+    const Cam& c=cams[i]; float z=d[(i*h+y)*w+x];
+    if(z<=0)return;
+    for(int k=0;k<V;k++) {
+        int j=int(c.v[k].ix);
+        if(j<0)break;
+        float3 a=proj(c.v[k],x+.5f,y+.5f,1/z);
+        if(a.z<=0)continue;
+        float u=a.x/a.z,v=a.y/a.z;
+        if(u<0||u>=cams[j].w||v<0||v>=cams[j].h)continue;
+        int q=(j*h+int(v))*w+int(u);
+        if(d[q]<=0)atomicMin(guide+q,__float_as_int(z*a.z));
+    }
+}
+
+__global__ void rescue(Tex texid,const Cam* cams,const float4* planes,const float* d,
+                       const int* guide,float* dst,unsigned char* provenance,int w,int h,float rel,float reproj,int least) {
+    int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y,i=blockIdx.z;
+    if(x>=w||y>=h)return;
+    const Cam& c=cams[i]; int id=(i*h+y)*w+x;
+    dst[id]=d[id];
+    if(d[id]>0||x>=c.w||y>=c.h)return;
+    float u=x+.5f,v=y+.5f,ref=tex(texid,u,v,i);
+    float last=0,best=0,quality=-1;
+    for(int trial=0;trial<6;trial++) {
+        float z;
+        if(trial==0) {
+            if(guide[id]==0x7f7f7f7f) continue;
+            z=__int_as_float(guide[id]);
+        } else if(trial==1) {
+            if(planes[id].x<=0)continue;
+            z=1/planes[id].x;
+        } else {
+            int dx=trial==2?-1:(trial==3?1:0),dy=trial==4?-1:(trial==5?1:0);
+            z=0;
+            for(int t=1;t<=16;t*=2) {
+                if((unsigned)(x+t*dx)>=(unsigned)w||(unsigned)(y+t*dy)>=(unsigned)h)break;
+                int m=id+t*(dy*w+dx);
+                if(d[m]<=0)continue;
+                float4 p=planes[m];
+                z=1.f/(1.f/d[m]-t*(dx*p.y+dy*p.z));
+                break;
+            }
+        }
+        if(!(z>0) || fabsf(last-z)<.002f*z)continue;
+        last=z;
+        int count=0; float sum=0,residual=0;
+        for(int k=0;k<V;k++) {
+            int j=int(c.v[k].ix);
+            if(j<0)break;
+            const Cam& s=cams[j]; float3 t=proj(c.v[k],u,v,1/z);
+            if(t.z<=0)continue;
+            float a=t.x/t.z,b=t.y/t.z;
+            if(a<0||a>=s.w||b<0||b>=s.h)continue;
+            int idx=(j*h+int(b))*w+int(a);
+            float source=d[idx];
+            if(source<=0)continue;
+            float4 p=planes[idx];
+            float dep=1.f/(1/source+p.y*(a-int(a)-.5f)+p.z*(b-int(b)-.5f));
+            if(fabsf(dep-z*t.z)>rel*z*t.z)continue;
+            float light=fabsf(tex(texid,a,b,j)-ref);
+            if(light>.13f) continue;
+            float3 X=world(s,a,b,dep);
+            float3 r=mul(c.R,X.x-c.C[0],X.y-c.C[1],X.z-c.C[2]);
+            if(r.z<=0)continue;
+            float du=c.fx*r.x/r.z+c.cx-u,dv=c.fy*r.y/r.z+c.cy-v;
+            float e=du*du+dv*dv;
+            if(e>reproj*reproj)continue;
+            count++; sum+=r.z; residual+=e+4*light;
+        }
+        float score=count-.45f*residual;
+        if(count>=least && score>quality) { best=sum/count; quality=score; }
+        if(count>=3)break;
+    }
+    dst[id]=best;
+    if(best>0)provenance[id]=1;
+}
+
+// Optional planar completion. No recursive expansion. Only accept a
+// well-conditioned local fit to existing depths near the hole. Mark
+// inferred pixels separately, and keep them out of geometric fusion.
+__global__ void fit_holes(const Cam* cameras,const float* src,float* d,
+                          unsigned char* provenance,int w,int h) {
+    int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y,i=blockIdx.z;
+    if(x>=w||y>=h)return;
+    int id=(i*h+y)*w+x;
+    d[id]=src[id];
+    if(src[id]>0 || x>=cameras[i].w || y>=cameras[i].h)return;
+    float xx=0,xy=0,yy=0,xq=0,yq=0,qq=0,sx=0,sy=0,sq=0;
+    int count=0,near2=999;
+    for(int a=-12;a<=12;a+=2)for(int b=-12;b<=12;b+=2){
+        if((unsigned)(x+a)>=(unsigned)w||(unsigned)(y+b)>=(unsigned)h)continue;
+        float z=src[id+b*w+a];
+        if(z<=0)continue;
+        float q=1/z;
+        near2=min(near2,a*a+b*b); count++;
+        sx+=a;sy+=b;sq+=q;xx+=a*a;xy+=a*b;yy+=b*b;
+        xq+=a*q;yq+=b*q;qq+=q*q;
+    }
+    if(count<16||near2>100)return;
+    float inv=1.f/count;
+    xx-=sx*sx*inv;xy-=sx*sy*inv;yy-=sy*sy*inv;
+    xq-=sx*sq*inv;yq-=sy*sq*inv;qq-=sq*sq*inv;
+    float det=xx*yy-xy*xy;
+    if(det<9.f*count*count)return;
+    float du=(xq*yy-yq*xy)/det,dv=(yq*xx-xq*xy)/det;
+    float q=(sq-sx*du-sy*dv)*inv;
+    float error=(qq-xq*du-yq*dv)*inv;
+    if(error>6.25e-6f*q*q || q<=0 || fabsf(q-sq*inv)>.028f*q)return;
+    d[id]=1/q;
+    provenance[id]=255;
+}
+
 struct Cell { U64 key,rank; };
 struct Grid { float x,y,z,voxel; int mask; Cell* tab; unsigned* count; };
 D void put(Grid g,float3 xyz,unsigned id,unsigned score) {
@@ -244,10 +362,10 @@ __global__ void normals(const Cam* cams,const float4* p,const float* d,float* nr
     if(z<=0) { dst[0]=dst[wh]=dst[2*wh]=0; return; }
     float xx=0,xy=0,yy=0,xz=0,yz=0;
     float q=1/z;
-    for(int a=-2;a<=2;a++) for(int b=-2;b<=2;b++){
+    for(int a=-4;a<=4;a++) for(int b=-4;b<=4;b++){
         if((unsigned)(x+a)>=(unsigned)w||(unsigned)(y+b)>=(unsigned)h)continue;
         float dep=d[id+a+b*w];
-        if(fabsf(dep-z)>.025f*z) continue;
+        if(fabsf(dep-z)>.018f*z) continue;
         float dz=1/dep-q;
         xx+=a*a; xy+=a*b; yy+=b*b; xz+=a*dz; yz+=b*dz;
     }
@@ -257,6 +375,7 @@ __global__ void normals(const Cam* cams,const float4* p,const float* d,float* nr
     float nx=-dx*c.fx,ny=-dy*c.fy,nz=-q+(u-c.cx)*dx+(v-c.cy)*dy;
     float m=rsqrtf(nx*nx+ny*ny+nz*nz);
     dst[0]=nx*m; dst[wh]=ny*m; dst[2*wh]=nz*m;
+    if(cnt[id]==255)return;
     unsigned quality=cnt[id]*10000+unsigned(clip(p[id].w,0.f,1.f)*9000);
     put(grid,world(c,u,v,z),id,quality);
 }
@@ -312,10 +431,17 @@ struct Context {
 };
 #include <chrono>
 using Clock=std::chrono::steady_clock;
+extern "C" int init_device(int device) {
+    auto status=cudaSetDevice(device);
+    if(status!=cudaSuccess) return int(status);
+    return int(cudaFree(nullptr));
+}
+
+using Send = void (*)(int,int);
 extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const Cam* cams,
                    const float* seeds,const float* origin,float voxel,int slots,int views,
-                   int quality,int min_views,float score,float rel,float reproj,float* depth,
-                   float* normal,Point* cloud,int cap,double* times,char* err) {
+                   int quality,int min_views,int complete,float score,float rel,float reproj,float* depth,
+                   float* normal,unsigned char* provenance,Point* cloud,int cap,double* times,char* err,Send send) {
     try {
         CK(cudaSetDevice(device));
         if(n<3||n>2048||w%4||h%4||1LL*w*h*n>1073741823LL)throw std::runtime_error("Invalid scene size");
@@ -355,6 +481,17 @@ extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const C
         auto support=mem.alloc<unsigned char>(count);
         dim3 blocks((w+15)/16,(h+7)/8,n);
         check<<<blocks,threads>>>(camera,a,d,support,w,h,score,rel,reproj,min_views);
+        if(complete) {
+            // Temporary scratch occupies the future normal buffer. Keep the
+            // original depth maps frozen while the consistency sweep runs.
+            int* guide=reinterpret_cast<int*>(nm+count);
+            CK(cudaMemset(guide,0x7f,size_t(count)*sizeof(int)));
+            scatter<<<blocks,threads>>>(camera,d,guide,w,h);
+            rescue<<<blocks,threads>>>(mem.tex[0],camera,a,d,guide,nm,support,w,h,
+                fminf(rel,.012f),fminf(reproj,1.1f),std::max(2,min_views));
+            if(complete>=2) fit_holes<<<blocks,threads>>>(camera,nm,d,support,w,h);
+            else CK(cudaMemcpy(d,nm,size_t(count)*sizeof(float),cudaMemcpyDeviceToDevice));
+        }
         lap(4);
         Grid tab{origin[0],origin[1],origin[2],voxel,slots-1,mem.alloc<Cell>(slots),mem.alloc<unsigned>(2)};
         CK(cudaMemset(tab.tab,0,sizeof(Cell)*slots)); CK(cudaMemset(tab.count,0,8));
@@ -365,8 +502,16 @@ extern "C" int mvs(int device,int n,int w,int h,const unsigned char* bgr,const C
         if(counts[1]||counts[0]>unsigned(cap)) throw std::runtime_error(
            "Voxel grid overflow. Increase --slots or --voxel-px. Lost samples: "+std::to_string(counts[1]));
         lap(5);
-        CK(cudaMemcpy(depth,d,size_t(count)*4,cudaMemcpyDeviceToHost));
-        CK(cudaMemcpy(normal,nm,size_t(count)*12,cudaMemcpyDeviceToHost));
+        // Hand completed chunks to the output queue as soon as CPU memory
+        // is safe to read. Each callback only schedules independent file writes.
+        for(int i=0;i<n;i+=8) {
+            int num=std::min(n-i,8);
+            size_t start=size_t(i)*w*h, bytes=size_t(num)*w*h*sizeof(float);
+            CK(cudaMemcpy(depth+start,d+start,bytes,cudaMemcpyDeviceToHost));
+            CK(cudaMemcpy(normal+3*start,nm+3*start,3*bytes,cudaMemcpyDeviceToHost));
+            if(send) send(i,num);
+        }
+        CK(cudaMemcpy(provenance,support,count,cudaMemcpyDeviceToHost));
         CK(cudaMemcpy(cloud,cloud_dev,sizeof(Point)*counts[0],cudaMemcpyDeviceToHost));
         lap(6);
         return int(counts[0]);

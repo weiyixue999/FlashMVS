@@ -5,7 +5,7 @@ import struct
 import cv2
 import numpy as np
 
-V = 6
+V = 12
 
 
 def rotation(q):
@@ -93,7 +93,7 @@ def read_image(folder,item,dst):
     return K
 
 
-def prepare(args):
+def prepare(args, on_shape=None):
     views = read_views(args.sparse)
     n = len(views)
     if not 3<=n<=2048:
@@ -108,6 +108,8 @@ def prepare(args):
     W,H = ((np.max(wh,axis=0)+3)//4*4).tolist()
     if min(np.min(wh,axis=0))<32 or n*W*H>=2**30:
         raise ValueError('Check --width. Need both dimensions >=32 and <2^30 total padded pixels')
+    if on_shape is not None:
+        on_shape(n,H,W)
     imgs = np.zeros((n,H,W,3),np.uint8)
     cams = np.zeros((n,21+V*13),np.float32)
     seeds = np.empty((n,H//4,W//4),np.float32)
