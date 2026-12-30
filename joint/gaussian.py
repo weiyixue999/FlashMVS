@@ -45,6 +45,7 @@ def arguments(p):
     p.add_argument('--blend',type=float,default=.55)
     p.add_argument('--dssim',type=float,default=0.)
     p.add_argument('--occlusion',type=float,default=0.)
+    p.add_argument('--min-grad',type=float,default=0.,help='Minimum compositing weight for gradient writes')
     p.add_argument('--subsample',type=int,default=1)
     p.add_argument('--fit-width',type=int,default=704)
     p.add_argument('--steps',type=int,default=240)
@@ -58,7 +59,7 @@ def arguments(p):
 import ctypes as ct
 import numpy as np
 
-def _apply(model,cams,steps,lr,photos,bins,depth=None,tol=0.):
+def _apply(model,cams,steps,lr,photos,bins,depth=None,tol=0.,min_grad=0.):
     ng=model.ng
     cap=max(2**20,int(ng*bins))
     wsize=cap*28+ng*96+8*1024**2
@@ -69,7 +70,7 @@ def _apply(model,cams,steps,lr,photos,bins,depth=None,tol=0.):
         frame=empty(len(steps),int(steps[0,2]),int(steps[0,1]),4)
     h,w=photos.shape[-2:] if photos is not None else (0,0)
     native('splat','splat_fit',model.g,model.sh,ng,photos,w,h,cams,
-           steps,len(steps),lr,cap,buf,ct.c_size_t(wsize),frame,stats,depth,float(tol))
+           steps,len(steps),lr,cap,buf,ct.c_size_t(wsize),frame,stats,depth,float(tol),float(min_grad))
     return frame,stats.tolist()
 
 def train(args,s,model,clock):
@@ -93,7 +94,8 @@ def train(args,s,model,clock):
     pct=np.linspace(0,1,n)
     weight=np.minimum(1.,.12+1.45*(1.-pct))
     lr=np.ascontiguousarray(weight[:,None]*np.asarray(args.lr)[None,:],np.float32)
-    _,model.work=_apply(model,s.cams,step,lr,s.rgb,args.bin_factor,s.depth if args.occlusion else None,args.occlusion)
+    _,model.work=_apply(model,s.cams,step,lr,s.rgb,args.bin_factor,s.depth if args.occlusion else None,
+                        args.occlusion,args.min_grad)
     clock.lap("joint_fit")
 
 def render(model,cams,ids,w,h,disk,blur=None,bins=12):

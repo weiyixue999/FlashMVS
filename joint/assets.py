@@ -23,6 +23,9 @@ def arguments(p):
     p.add_argument('--levels',type=int,choices=[1,2,3],default=3)
     p.add_argument('--repairs',action='store_true',help='Removable fitted Garden leg ends')
     p.add_argument('--save-state',type=Path,help='Optional new directory for re-baking with assets.py')
+    p.add_argument('--live',choices=['scene','garden'],help='Include diffuse and relightable UV GLB files in the timed path')
+    p.add_argument('--live-faces',type=int,default=128000,help='Approximate budget before cleanup and cropping')
+    p.add_argument('--live-res',type=int,choices=[1024,2048,3072,4096,6144],default=2048)
 
 
 def deliver(s,x,t,color,frame,output,garden,levels,repairs):

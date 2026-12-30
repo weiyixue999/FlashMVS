@@ -7,11 +7,11 @@ from . import mesh,gaussian
 FAST=dict(sfm='swift',width=512,pitch=.0018,mesh_support=1,weight=.24,component=50,
           smooth=4,tsdf_views=24,trunc=3.5,halo=1,bridge=2,steps=260,subsample=4,
           fit_width=896,spacing=.0022,seed_support=3,sigma=.34,alpha=.60,
-          lr=[.58,4.5,3.5,1.4,.21],mesh_format='both')
+          lr=[.58,4.5,3.5,1.4,.21],min_grad=.004,mesh_format='both')
 QUALITY={**FAST,'sfm':'fine','width':1024,'fast_decode':False,'sources':9,'extra':1,
          'pitch':.00128,'radius':.295,'trunc':3.7,'halo':2,'bridge':3,'tsdf_views':36,'smooth':5,
          'component':100,'fit_width':1088,'steps':1200,'spacing':.0018,'alpha':.61,
-         'lr':[.58,3.8,3.2,1.4,.25]}
+         'lr':[.58,3.8,3.2,1.4,.25],'min_grad':0.}
 PRESETS={'standard':{},'fast':FAST,'quality':QUALITY}
 
 def parse(p,argv=None):

@@ -19,10 +19,12 @@ def config(argv=None):
         p.error('--assets requires --mesh-format both and file export')
     if a.asset_dir and not a.assets:
         p.error('--asset-dir requires --assets')
-    if a.assets=='garden' and a.table_height!=.75:
+    if a.live and (a.no_export or a.mesh_format=='ply' or not 30000<=a.live_faces<=800000):
+        p.error('--live needs GLB export and --live-faces between 30000 and 800000')
+    if 'garden' in (a.assets,a.live) and a.table_height!=.75:
         p.error('The calibrated Garden split uses --table-height .75')
-    if a.repairs and a.assets!='garden':
-        p.error('--repairs only applies to --assets garden')
+    if a.repairs and 'garden' not in (a.assets,a.live):
+        p.error('--repairs only applies to the Garden example')
     if a.table_height is not None and not a.table_height>0:
         p.error('--table-height must be positive')
     if a.save_state and (a.no_export or a.mesh_format!='both'):
@@ -37,7 +39,8 @@ def config(argv=None):
             1<=a.mesh_support<=a.checks and 1<=a.seed_support<=a.checks and a.smooth>=0 and
             a.spacing>0 and 0<a.seed_radius<8000*a.spacing and 14<=a.slot_bits<=28 and
             a.sky>=0 and a.sky_radius>0 and a.blur>0 and a.disk_blur>0 and 0<a.alpha<1 and
-            0<a.sigma and 0<a.thickness and 0<=a.blend<=1 and a.subsample in (1,2,4) and a.bin_factor>0):
+            0<a.sigma and 0<a.thickness and 0<=a.blend<=1 and a.subsample in (1,2,4) and a.bin_factor>0 and
+            0<=a.min_grad<1 and 0<=a.dssim<=1 and a.occlusion>=0):
         p.error("Invalid reconstruction parameters")
     return a
 
@@ -50,6 +53,10 @@ def build(a,names=None,deliver=True):
     if files:
         files.geometry(s,surface,a)
         clock.lap('mesh_export_start')
+        if a.live:
+            from joint.live import Launch
+            live=Launch(s,surface,a,files)
+            clock.lap('live_start')
     model=seed(a,s,clock)
     train(a,s,model,clock)
     ready=clock.last-clock.start
@@ -59,6 +66,9 @@ def build(a,names=None,deliver=True):
         files.submit('2dgs.ply',two)
         files.submit('3dgs.ply',three)
         clock.lap('d2h_overlap')
+        if a.live:
+            live.texture(s,files)
+            clock.lap('live_bake')
         files.finish()
         clock.lap('write_tail')
     elapsed=clock.last-clock.start
@@ -66,10 +76,14 @@ def build(a,names=None,deliver=True):
               photos=s.n,registered=int(s.poses.reg.sum()),landmarks=len(s.poses.X),images=[s.w0,s.h0],
               depth_size=[s.w,s.h],vertices=len(surface.xyz),faces=len(surface.tri),tiles=surface.tiles,
               raw_mesh=surface.raw,gaussians=model.ng,far_field=model.sky,fit_workspace=getattr(model,'work',None))
+    if files and a.live:info['uv']=live.report
     return info,s,surface,model
 
 def main():
     a=config()
+    if a.live or a.assets:
+        import cv2
+        cv2.setNumThreads(1)
     a.out.mkdir(parents=True,exist_ok=False)
     reports=[]
     for i in range(a.runs):

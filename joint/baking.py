@@ -35,7 +35,7 @@ def fallback_tree(path):
     colors=np.stack([v[k] for k in ['red','green','blue']],1)
     return cKDTree(xyz,balanced_tree=False,compact_nodes=False),colors
 
-def texels(s,frame,chart,size,fallback,material=None,softness=.28,tolerance=.022):
+def texels(s,frame,chart,size,fallback,material=None,softness=.28,tolerance=.022,shortlist=False):
     if not 32<=size<=16384:raise ValueError('Use an atlas between 32 and 16384')
     A,O,scale=basis(frame)
     X,N,T,ii,uv=[chart[k] for k in ('X','N','T','order','uv')]
@@ -50,7 +50,8 @@ def texels(s,frame,chart,size,fallback,material=None,softness=.28,tolerance=.022
     else:params=albedo=mr=None
     native('bake','atlas',s.n,s.w,s.h,s.w0,s.h0,s.rgb,s.cams,s.depth,s.confidence,
            size,gpu(world[ii]),gpu(normal[ii]),gpu(fallback[ii]),gpu(uv*np.float32(size)),gpu(T),len(T),
-           empty(size,size,dtype=torch.int64),tex,empty(size,size,4,dtype=U),softness,tolerance,params,albedo,mr)
+           empty(size,size,dtype=torch.int64),tex,empty(size,size,4,dtype=U),softness,tolerance,params,albedo,mr,
+           empty(len(T),16,dtype=torch.int16) if shortlist else None)
     return tuple(x.cpu().numpy() if x is not None else None for x in (tex,albedo,mr))
 
 def add_part(asset,part,chart,image,mr=None):

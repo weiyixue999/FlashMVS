@@ -52,6 +52,10 @@ __global__ void planes(Quadric* q,const int3* tri,int nf){
     record(q[f.y],n,f.x,f.z);
     record(q[f.z],n,f.x,f.y);
 }
+__global__ void remember(Quadric* q,int nv){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i<nv)q[i].border=(i<<1)|int(q[i].border!=0);
+}
 struct Placement{
     float t,error;
 };
@@ -61,16 +65,16 @@ D Placement price(const Quadric& l,const Quadric& r){
     float a=dot(l.linear,d),b=dot(r.linear,d);
     float reg=(l.mass+r.mass)*(.0025f*sq(d));
     float t=clip((y-a-b+.5f*reg)/fmaxf(1.e-24f,x+y+reg),0,1);
-    if(bool(l.border)!=bool(r.border))t=l.border?0.f:1.f;
+    if((l.border&1)!=(r.border&1))t=(l.border&1)?0.f:1.f;
     float u=1.f-t;
     float err=fmaxf(0.f,t*(x*t+2*a)+u*(y*u-2*b))/fmaxf(l.mass+r.mass,1.f);
-    float prior=l.border&&r.border?.010f:.0023f;
+    float prior=(l.border&r.border&1)?.010f:.0023f;
     float loss=(err+sq(d)*prior)*fmaxf(l.importance,r.importance);
     return {t,loss};
 }
 D int fingerprint(V3 p){return int(mix32(__float_as_uint(p.x)^mix32(__float_as_uint(p.y))^mix32(__float_as_uint(p.z))));}
 D void request(int a,int b,const Quadric* q,U64* best){
-    if(a>=b&&(!q[a].border||!q[b].border))return;
+    if(a>=b&&!(q[a].border&q[b].border&1))return;
     Quadric l=q[a],r=q[b];
     float c=price(l,r).error;
     if((l.pad&&l.pad==fingerprint(r.p))||(r.pad&&r.pad==fingerprint(l.p)))c*=128.f;
@@ -164,7 +168,7 @@ __global__ void compact(const Quadric* q,int nv,const Move* move,const int* bad,
         a.diag+=b.diag;a.cross_term+=b.cross_term;
         a.mass+=b.mass;
         a.importance=fmaxf(a.importance,b.importance);
-        a.border|=b.border;
+        a.border=(sq(p-q[i].p)<sq(p-b.p)?a.border:b.border)|((a.border|b.border)&1);
         a.pad=0;
     }else if(i!=j)a.pad=fingerprint(q[j].p);
     after[id]=a;
@@ -176,9 +180,9 @@ __global__ void update(const int3* tri,int nf,const int* map,int3* out,int* coun
     int a=map[f.x],b=map[f.y],c=map[f.z];
     if(a!=b&&a!=c&&b!=c)out[atomicAdd(count,1)]=make_int3(a,b,c);
 }
-__global__ void scatter(const Quadric* q,V3* y,int n){
+__global__ void scatter(const Quadric* q,V3* y,int n,int* sample){
     int i=blockIdx.x*blockDim.x+threadIdx.x;
-    if(i<n)y[i]=q[i].p;
+    if(i<n){y[i]=q[i].p;sample[i]=q[i].border>>1;}
 }
 }
 
@@ -186,11 +190,12 @@ extern "C" int collapse_mesh(const V3* x,int nv,const int3* tri,int nf,int goal,
         float ox,float oy,float oz,float radius,int garden,
         reduce_mesh::Quadric* a,reduce_mesh::Quadric* b,int3* fa,int3* fb,
         U64* best,reduce_mesh::Move* move,int* bad,int* index,int* bins,int* count,
-        V3* reduced,int3* faces,int* shape,char* err){
+        V3* reduced,int3* faces,int* shape,int* sample,char* err){
     using namespace reduce_mesh;
     try{
         setup<<<(nv+255)/256,256>>>(x,a,nv,make_float3(ox,oy,oz),radius,garden);
         planes<<<(nf+255)/256,256>>>(a,tri,nf);
+        remember<<<(nv+255)/256,256>>>(a,nv);
         CK(cudaMemcpy(fa,tri,sizeof(int3)*nf,cudaMemcpyDeviceToDevice));
         int steps=0;
         while(nf>goal&&steps<rounds){
@@ -213,7 +218,7 @@ extern "C" int collapse_mesh(const V3* x,int nv,const int3* tri,int nf,int goal,
             if(nf>=old)break;
         }
         shape[0]=nv;shape[1]=nf;shape[2]=steps;
-        scatter<<<(nv+255)/256,256>>>(a,reduced,nv);
+        scatter<<<(nv+255)/256,256>>>(a,reduced,nv,sample);
         CK(cudaMemcpy(faces,fa,sizeof(int3)*nf,cudaMemcpyDeviceToDevice));
         FINISH;
     }FAILED

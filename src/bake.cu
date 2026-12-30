@@ -53,10 +53,37 @@ __global__ void raster(Surface s,U64* index){
     }
 }
 D V3 asrgb(uchar3 p){return vec(p.x,p.y,p.z)*(1.f/255);}
+// The live exporter first finds candidate cameras at face centroids. Interleaved
+// bins keep views from neighboring positions in an ordered photo sequence.
+constexpr int CANDIDATES=16;
+__global__ void choose(Scene v,Surface s,int nf,short* result){
+    int k=blockIdx.x*blockDim.x+threadIdx.x;
+    int face=k/CANDIDATES,lane=k%CANDIDATES;
+    if(face>=nf)return;
+    int3 f=s.tri[face];
+    V3 p=(s.pos[f.x]+s.pos[f.y]+s.pos[f.z])*(1.f/3);
+    V3 n=unit(s.norm[f.x]+s.norm[f.y]+s.norm[f.z]);
+    float peak=0.f;
+    short best=-1;
+    for(int i=lane;i<v.n;i+=CANDIDATES){
+        const Cam& c=v.cams[i];
+        V3 d=at(c,p);
+        if(!(d.z>0))continue;
+        float u=c.fx*d.x/d.z+c.cx,t=c.fy*d.y/d.z+c.cy;
+        if(u<=0||t<=0||u>=v.w||t>=v.h)continue;
+        int j=(i*v.h+int(t))*v.w+int(u);
+        float rel=v.z[j]/d.z-1.f;
+        float facing=sat(dot(n,unit(center(c)-p)));
+        float w=(.08f+facing*facing)*(.3f+.7f*sat(v.support[j]*.15f))/
+                (d.z*d.z*(1.f+rel*rel*31000.f));
+        if(w>peak){peak=w;best=i;}
+    }
+    result[k]=best;
+}
 D float linear(float a){return a<=.04045f?a/12.92f:powf((a+.055f)/1.055f,2.4f);}
 D float srgb(float a){return a<=.0031308f?12.92f*a:1.055f*powf(a,1.f/2.4f)-.055f;}
 __global__ void paint(Scene v,Surface s,const U64 *index,uchar4* out,float softness,float width,
-                      const float2* material,uchar4* albedo,uchar4* mr){
+                      const float2* material,uchar4* albedo,uchar4* mr,const short* shortlist){
     int id=blockIdx.x*blockDim.x+threadIdx.x;
     if(id>=s.width*s.width)return;
     if(index[id]==~0ULL){
@@ -74,7 +101,10 @@ __global__ void paint(Scene v,Surface s,const U64 *index,uchar4* out,float softn
     float sum=0,hi=0,peak=0,second=0;
     const V3 y=vec(.2126f,.7152f,.0722f);
     int used=0;
-    for(int i=0;i<v.n;i++){
+    int limit=shortlist?CANDIDATES:v.n;
+    for(int pass=0;pass<limit;pass++){
+        int i=shortlist?int(shortlist[unsigned(index[id])*CANDIDATES+pass]):pass;
+        if(i<0)continue;
         auto& c=v.cams[i];V3 d=at(c,p);
         if(d.z<=0.f)continue;
         float u=c.fx*d.x/d.z+c.cx,t=c.fy*d.y/d.z+c.cy;
@@ -151,15 +181,17 @@ __global__ void pad(int w,const uchar4* in,uchar4* dst){
 extern "C" int atlas(int n,int w,int h,int W,int H,const U8* rgb,const Cam* cams,const float* z,
         const U8* support,int size,const V3* x,const V3* normal,const uchar3* fallback,
         const float2* uv,const int3* tri,int nf,U64* index,uchar4* pixels,uchar4* buf,
-        float softness,float tol,const float2* mat,uchar4* albedo,uchar4* mr,char* err){
+        float softness,float tol,const float2* mat,uchar4* albedo,uchar4* mr,short* shortlist,char* err){
     try{
         bake::Surface dst{size,x,normal,fallback,uv,tri};
         int count=size*size;
         CK(cudaMemset(index,255,size_t(count)*8));
         bake::raster<<<nf,64>>>(dst,index);
-        bake::paint<<<(count+127)/128,128>>>({{rgb,W,H},cams,z,nullptr,support,n,w,h},dst,index,pixels,softness,tol,mat,albedo,mr);
+        Scene scene{{rgb,W,H},cams,z,nullptr,support,n,w,h};
+        if(shortlist)bake::choose<<<(nf*bake::CANDIDATES+127)/128,128>>>(scene,dst,nf,shortlist);
+        bake::paint<<<(count+127)/128,128>>>(scene,dst,index,pixels,softness,tol,mat,albedo,mr,shortlist);
         for(auto map:{pixels,albedo,mr})if(map)
-            for(int i=0;i<5;i++){
+            for(int i=0;i<(shortlist?3:5);i++){
                 bake::pad<<<(count+255)/256,256>>>(size,map,buf);
                 bake::pad<<<(count+255)/256,256>>>(size,buf,map);
             }

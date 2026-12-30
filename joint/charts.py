@@ -28,11 +28,12 @@ def island_filter(x,f,minimum):
     group=label[a]
     return f[np.bincount(group)[group]>=minimum]
 
-def remap(x,f):
+def remap(x,f,return_ids=False):
     ids,inv=np.unique(f,return_inverse=True)
-    return np.ascontiguousarray(x[ids],np.float32),np.ascontiguousarray(inv.reshape(-1,3),np.int32)
+    result=np.ascontiguousarray(x[ids],np.float32),np.ascontiguousarray(inv.reshape(-1,3),np.int32)
+    return (*result,ids) if return_ids else result
 
-def clean(x,f,minimum=1):
+def clean(x,f,minimum=1,return_ids=False):
     ab=x[f[:,1]]-x[f[:,0]]
     ac=x[f[:,2]]-x[f[:,0]]
     area=np.linalg.norm(np.cross(ab,ac),axis=1)
@@ -43,9 +44,8 @@ def clean(x,f,minimum=1):
     n=np.uint64(len(x))
     key=(t[:,0]*n+t[:,1])*n+t[:,2]
     f=f[np.unique(key,return_index=True)[1]]
-    x,f=remap(x,f)
     if minimum>1:f=island_filter(x,f,minimum)
-    return remap(x,f)
+    return remap(x,f,return_ids)
 
 def ball_fit(x):
     h=x[:,1]

@@ -24,7 +24,7 @@ struct Target {
     Photos photos;
     const Cam* cam;
     float shiftx,shifty;
-    float blur; int phase; const float* depth; float slack; float dssim;
+    float blur; int phase; const float* depth; float slack; float dssim; float min_grad;
     D Camera camera()const{return gs::view(*cam,w,h);}
 };
 struct Work {
@@ -166,6 +166,7 @@ __global__ void shade(Target t,Work w,float4* frame){
     int runs=phase>=3?1:(phase==0?4:2);
     int xx=(tile%t.cols)*TW;
     int yy=(tile/t.cols)*TH;
+    float stop=Fit&&t.min_grad>0?.005f:.004f;
     for(int run=0;run<runs;run++){
         int x=xx+lane%8,y=yy+lane/8+run*2;
         if(phase>=1&&phase<=2)y=yy+(lane/8)*2+((phase-1+(lane%8))&1)+run*4;
@@ -178,7 +179,7 @@ __global__ void shade(Target t,Work w,float4* frame){
         V3 color=v3(0.f);
         int last=range.x;
         for(int base=range.x;base<range.y;base+=ROW){
-            if(__all_sync(mask,trans<=.004f))break;
+            if(__all_sync(mask,trans<=stop))break;
             __syncwarp(mask);
             if(base+lane<range.y)data[lane]=w.proj[w.sids[base+lane]];
             __syncwarp(mask);
@@ -187,7 +188,7 @@ __global__ void shade(Target t,Work w,float4* frame){
             for(int k=0;k<nr;k++){
                 auto p=data[k];
                 float a=splat<Disk>(p,x,y,t.blur).a;
-                if(a>=(Fit?.0078125f:1.f/255)&&trans>.004f){
+                if(a>=(Fit?.0078125f:1.f/255)&&trans>stop){
                     color+=v3(p.col)*(trans*a);
                     trans*=1.f-a;
                     last=base+k+1;
@@ -227,6 +228,9 @@ __global__ void shade(Target t,Work w,float4* frame){
                     float weight=T*a;
                     float g=dot(e,c*T-remain)*(a/(1.f-a));
                     remain-=c*weight; T*=1.f-a;
+                    // Keep the compositing recurrence intact. A small
+                    // contribution can skip all ten scattered atomic writes.
+                    if(weight<t.min_grad)continue;
                     Grad &m=w.grad[ids[k]];
                     atomicAdd(&m.c.x,e.x*weight);atomicAdd(&m.c.y,e.y*weight);atomicAdd(&m.c.z,e.z*weight);
                     atomicAdd(&m.w,weight);
@@ -300,7 +304,7 @@ struct Workspace {
     }
 };
 int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* schedule,int iters,
-           const float* lr,int capacity,void* storage,size_t bytes,float4* out,unsigned *stats,const float* depth,float tol){
+           const float* lr,int capacity,void* storage,size_t bytes,float4* out,unsigned *stats,const float* depth,float tol,float min_grad){
     Workspace pool{(U8*)storage,bytes};
     auto ka=pool.get<unsigned>(capacity),kb=pool.get<unsigned>(capacity),ia=pool.get<unsigned>(capacity),ib=pool.get<unsigned>(capacity);
     auto num=pool.get<unsigned>(1);
@@ -325,11 +329,11 @@ int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* sched
         bool disk=row[3];
         int nx=(width+TW-1)/TW,ny=(height+TH-1)/TH;
         if(nx*ny>65536)throw std::runtime_error("Image exceeds 65536 tiles");
-        Target t{width,height,nx,ny,j,im,cams+j,row[4]/1000.f,row[5]/1000.f,row[6]/10000.f,row[7],depth,tol,row[8]/1000.f};
+        Target t{width,height,nx,ny,j,im,cams+j,row[4]/1000.f,row[5]/1000.f,row[6]/10000.f,row[7],depth,tol,row[8]/1000.f,min_grad};
         LAP(0);
         CK(cudaMemsetAsync(num,0,4));
         CK(cudaMemsetAsync(ranges,0,nx*ny*sizeof(int2)));
-        float radius=lr?2.9f:3.4f;
+        float radius=lr?(min_grad>0?2.83f:2.9f):3.4f;
         if(disk)project<true><<<(n+255)/256,256>>>(t,pts,sh,n,w,radius);
         else project<false><<<(n+255)/256,256>>>(t,pts,sh,n,w,radius);
         LAP(1);
@@ -385,9 +389,9 @@ int invoke(Gaussian* pts,SH* sh,int n,Photos im,const Cam* cams,const int* sched
 }
 }
 extern "C" int splat_fit(gs::Gaussian* pts,gs::SH* sh,int n,const U8* rgb,int W,int H,const Cam* cams,
-    const int* steps,int nsteps,const float* lr,int bins,void* scratch,size_t bytes,float4* out,unsigned* stat,const float* depth,float tol,char* err) {
+    const int* steps,int nsteps,const float* lr,int bins,void* scratch,size_t bytes,float4* out,unsigned* stat,const float* depth,float tol,float min_grad,char* err) {
     try{
-        gs::invoke(pts,sh,n,{rgb,W,H},cams,steps,nsteps,lr,bins,scratch,bytes,out,stat,depth,tol);
+        gs::invoke(pts,sh,n,{rgb,W,H},cams,steps,nsteps,lr,bins,scratch,bytes,out,stat,depth,tol,min_grad);
         FINISH;
     } FAILED
 }
