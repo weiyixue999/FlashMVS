@@ -1,8 +1,23 @@
 # FlashMVS
 
+CUDA multi-view stereo for calibrated photos. Read a COLMAP-compatible sparse model and export per-view depth, normals, support labels and a fused RGB point cloud.
+
 从已注册的照片和 COLMAP 稀疏模型，生成每个视角的 **float32 深度图、相机法线、深度来源标签**，再融合为带 RGB 和世界坐标系法线的 PLY。使用单卡 CUDA、经典几何和多视图 PatchMatch。算法本身无需训练、权重、PyTorch 或 COLMAP 可执行文件。
 
 **实测建议**　对 [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) 的 Garden 全部 185 张照片，优先亚秒响应可用 512 长边。常驻进程推荐 640。768 能保留更多细节，部分轮次落盘超过 1 秒。不同数据、机器与文件系统需重新测量。
+
+## 和 FlashSfM 的稠密补点有什么区别
+
+[FlashSfM](https://github.com/harryzhangzhx/FlashSfM) 可以提供相机内外参和稀疏点。它还提供一个独立的可选补点模块。两种实现都用相邻照片的局部相关性寻找深度，下面仅比较相机已经求好之后的步骤。
+
+| | FlashSfM 的 [dense.py](https://github.com/harryzhangzhx/FlashSfM/blob/eefa597536ebf11c272cc613cd42bde6b11905ae/flashsfm/dense.py) 和 [dense.cu](https://github.com/harryzhangzhx/FlashSfM/blob/eefa597536ebf11c272cc613cd42bde6b11905ae/csrc/dense.cu) | FlashMVS 的 [mvs.cu](src/mvs.cu) |
+|---|---|---|
+| 搜索位置 | 在选定视图中抽样像素 | 在每张已注册照片的目标分辨率上逐像素搜索 |
+| 搜索变量 | 从附近 8 个稀疏点确定范围，默认试 24 个逆深度，再局部细化 | 联合估计逆深度和两个方向的斜率，从四分之一到原目标尺寸传播局部平面 |
+| 筛选方式 | 默认最多 4 个邻图，取最高两个相关性分数的平均值并按阈值筛选 | 默认最多 6 个邻图做匹配，再用最多 20 个邻图检查深度和双向投影，默认要求至少 2 个支持视图 |
+| 最终结果 | 现有稀疏点和新增的彩色点，函数默认最多增加 10 万个 | 逐视图深度、法线、来源标签和经过体素融合的彩色点云 |
+
+可以直接把 FlashSfM 的 `write_colmap` 导出结果交给 FlashMVS，跳过可选补点。FlashMVS 不需要重新估计相机。点的数量、像素覆盖率和几何精度是不同指标。下文的计时只覆盖 FlashMVS，尚未对这两种稠密算法做同条件速度或精度测试。
 
 ## 运行
 
@@ -126,4 +141,8 @@ n = read_map("results/garden_768/stereo/normal_maps/DSC07956.JPG.geometric.bin")
 mask = z > 0
 ```
 
-算法设计参考 [FlashSfM](https://arxiv.org/abs/2612.45186) 的 GPU 批处理与稀疏先验，以及 [多尺度几何一致性 MVS](https://arxiv.org/abs/1904.08103) 的粗到细搜索。本仓库为独立实现。
+## 许可和参考
+
+FlashMVS 源码采用 [Apache-2.0](LICENSE)。离线查看器附带的字体子集遵循 [SIL OFL 1.1](FONT-LICENSE.txt)。
+
+算法设计参考 [FlashSfM](https://arxiv.org/abs/2612.45186) 的 GPU 批处理与稀疏先验，以及[多尺度几何一致性 MVS](https://arxiv.org/abs/1904.08103) 的粗到细搜索。这里的稠密匹配与融合代码由 FlashMVS 独立实现。

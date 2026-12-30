@@ -10,7 +10,14 @@ results/
 test_scene/
 data/
 
-*.glb
-*.blend*
 *.npy
-node_modules/
+/work/
+/outputs/
+/build/
+.env
+.env.*
+*.log
+*.pem
+*.key
+*.pth
+.pytest_cache/
