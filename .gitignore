@@ -1,0 +1,11 @@
+*.so
+*.o
+__pycache__/
+.venv/
+*.pyc
+*.ply
+*.bin
+*.npz
+results/
+test_scene/
+data/
